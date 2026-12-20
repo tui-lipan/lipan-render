@@ -18,3 +18,7 @@ Use the default report for a quick comparison. For detailed runs rotate
 the order of binaries, use the same CPU, and record the compiler, processor
 and load. Compare bytes as well as time. Pass a case and an empty directory
 to save forward and reverse streams for verification.
+
+Use `cargo bench --locked --bench grid -- --labels` for six additional
+160×50 frame workloads. The [processor comparison](../docs/processors.md)
+runs both suites against 0.1.1 and checks all three ANSI streams per case.

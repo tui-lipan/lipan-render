@@ -1,0 +1,27 @@
+name: Compare renderers by processor
+on:
+  workflow_dispatch:
+  push:
+    branches: ['qualify/**']
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup default 1.96.0
+      - run: python3 benches/processors.py target/qualification
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pairs-${{ matrix.runner }}-${{ github.sha }}
+          path: target/qualification/
+          if-no-files-found: error
