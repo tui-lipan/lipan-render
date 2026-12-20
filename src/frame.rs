@@ -2,13 +2,14 @@
 
 use super::buffer::{Buffer, TextRun};
 use super::layout::{Position, Rect};
+use super::style::Style;
+use super::text::Span;
+
 /// An operation that paints into a rectangle of the destination.
 pub trait Widget {
     /// Paint only the supplied region.
     fn render(self, area: Rect, buf: &mut Buffer);
 }
-use super::style::Style;
-use super::text::Span;
 
 /// One painting pass. Call [Frame::buffer_mut] before presenting a fresh
 /// frame to materialize any remaining deferred background fills.
@@ -29,6 +30,7 @@ enum Background {
 }
 
 impl<'a> Frame<'a> {
+    /// Start a pass that preserves existing contents until overwritten.
     #[inline]
     pub fn new(buffer: &'a mut Buffer) -> Self {
         Self {
@@ -91,6 +93,7 @@ impl<'a> Frame<'a> {
         self.current
     }
 
+    /// Finish deferred clears and return the grid for inspection or direct edits.
     #[inline]
     pub fn buffer_mut(&mut self) -> &mut Buffer {
         match self.background {

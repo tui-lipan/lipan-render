@@ -12,6 +12,7 @@ use super::layout::{Position, Rect};
 use super::style::{Color, Modifier, Style};
 use super::text::{Line, Span};
 use crate::{Hyperlink, UnderlineStyle};
+
 /// Single, unambiguous two-column letters. Leave clusters, emoji and
 /// variation selectors to explicit cursor positioning.
 pub fn is_cjk_double_width(symbol: &str) -> bool {
@@ -132,6 +133,8 @@ pub enum Output {
     Command(Box<Cell>),
 }
 
+/// One grid position. A wide glyph occupies a lead and continuations.
+/// For a continuation [Cell::width] is zero and [Cell::offset] locates its lead.
 #[derive(Debug, Eq)]
 pub struct Cell {
     glyph: Glyph,
@@ -347,6 +350,7 @@ impl Cell {
         self.set_symbol_width(symbol, glyph_width(symbol))
     }
     #[inline]
+    /// Replace the lead glyph only. Use [Buffer::put] to update its continuations too.
     pub fn set_symbol_width(&mut self, symbol: &str, width: u16) -> &mut Self {
         self.set_glyph(Glyph::new(symbol), width.max(1))
     }
@@ -666,6 +670,7 @@ impl Buffer {
         &self.content
     }
 
+    /// Borrow all cells in row order. Normalize after changing glyph widths.
     pub fn as_mut_slice(&mut self) -> &mut [Cell] {
         self.rows.clear();
         &mut self.content
@@ -983,6 +988,8 @@ impl Buffer {
         }
     }
 
+    /// Draw whole grapheme clusters up to the column limit and the right edge.
+    /// Return the next column and the original row. This operation never wraps.
     #[inline]
     pub fn set_stringn(
         &mut self,
@@ -1052,6 +1059,7 @@ impl Buffer {
         }
         (x, y)
     }
+    /// Paint text on one line, stopping before a glyph that would cross the edge.
     #[inline]
     pub fn set_string(&mut self, x: u16, y: u16, text: &str, style: Style) -> (u16, u16) {
         self.set_stringn(x, y, text, usize::MAX, style)

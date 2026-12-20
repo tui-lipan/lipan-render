@@ -1,0 +1,43 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: verify
+    environment: crates-io
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify package version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Publish or verify a maintainer upload
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          url="https://static.crates.io/crates/lipan-render/lipan-render-$version.crate"
+          status=$(curl -sSL --retry 4 -o "$RUNNER_TEMP/package.crate" -w '%{http_code}' "$url")
+          case "$status" in
+            200)
+              tar -xzOf "$RUNNER_TEMP/package.crate" "lipan-render-$version/.cargo_vcs_info.json" |
+                jq -e --arg sha "$GITHUB_SHA" '.git.sha1 == $sha and .git.dirty != true'
+              ;;
+            403|404)
+              : "${CARGO_REGISTRY_TOKEN:?Upload the tagged version first or configure the crates-io environment}"
+              cargo publish --locked
+              ;;
+            *) echo "Unexpected registry response $status" >&2; exit 1 ;;
+          esac
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

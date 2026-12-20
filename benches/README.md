@@ -1,0 +1,20 @@
+# Grid benchmarks
+
+The [harness](grid.rs) prepares styled text, then times painting, comparing
+cells, encoding ANSI and flushing a buffered file. It uses one persistent
+scratch buffer and two prepared reference grids. An A/B change therefore
+overwrites the prior text, even when a host with two swapped buffers would
+find a match. The timer excludes input generation, PTY transport and display.
+
+From the repository root on Linux, choose an available logical CPU and
+a memory-backed directory. A release build needs Rust 1.96 or later.
+
+```sh
+TMPDIR=/dev/shm taskset -c 3 cargo bench --locked --bench grid
+TMPDIR=/dev/shm taskset -c 3 cargo bench --locked --bench grid -- --raw sparse-200-60
+```
+
+Use the default report for a quick comparison. For detailed runs rotate
+the order of binaries, use the same CPU, and record the compiler, processor
+and load. Compare bytes as well as time. Pass a case and an empty directory
+to save forward and reverse streams for verification.

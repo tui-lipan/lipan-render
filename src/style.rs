@@ -1,6 +1,7 @@
 //! A resolved patch. Absent channels inherit the destination, including its background owner.
-pub use TerminalColor as Color;
 use std::sync::Arc;
+
+pub use TerminalColor as Color;
 
 /// A resolved cell color. Reset selects the terminal default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -114,6 +115,8 @@ bitflags::bitflags! {
     }
 }
 
+/// A patch applied to a cell. An absent color inherits the existing value.
+/// Use [TerminalColor::Reset] to select the destination's default color.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Style {
     pub fg: Option<Color>,

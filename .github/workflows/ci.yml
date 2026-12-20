@@ -1,0 +1,44 @@
+name: CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup default stable
+      - run: cargo test --locked
+      - run: cargo test --locked --all-features
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup default 1.96.0
+      - run: rustup component add clippy rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo check --locked --target wasm32-unknown-unknown --all-features --lib
+      - run: cargo doc --locked --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Check renderer independence
+        run: |
+          cargo tree --locked -e normal --all-features --prefix none > "$RUNNER_TEMP/tree.txt"
+          if grep -E '^(tui-lipan|lipan-vt|lipan-pty|crossterm|ratatui|vte|alacritty_terminal) ' "$RUNNER_TEMP/tree.txt"; then exit 1; fi
+      - run: cargo package --locked
+      - name: Run differential qualification
+        working-directory: qualification
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features

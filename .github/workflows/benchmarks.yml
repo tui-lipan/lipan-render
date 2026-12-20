@@ -1,0 +1,29 @@
+name: Grid benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/**', 'benches/**', 'Cargo.*', '.github/workflows/benchmarks.yml']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup default 1.96.0
+      - name: Record the environment and time all 16 cases
+        shell: bash
+        run: |
+          mkdir -p target/results
+          cargo bench --locked --bench grid --no-run --message-format=json > target/build.jsonl
+          bin=$(jq -r 'select(.target.name=="grid" and .executable!=null)|.executable' target/build.jsonl)
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          { git rev-parse HEAD; rustc -Vv; lscpu; echo "cpu=$cpu"; } >target/results/host.txt
+          TMPDIR=/dev/shm taskset -c "$cpu" "$bin" >target/results/grid.csv
+          test "$(wc -l <target/results/grid.csv)" -eq 17
+      - uses: actions/upload-artifact@v6
+        with:
+          name: grid-${{ github.sha }}
+          path: target/results/
+          if-no-files-found: error

@@ -72,6 +72,8 @@ fn changed_around_run(old: &[Cell], new: &[Cell], run: Range<u16>) -> Option<Ran
     })
 }
 
+/// Compare two equal-length rows of at most 65,535 cells. Returns relative
+/// columns before widening for the glyphs touched by the edit.
 pub fn changed_columns(old: &[Cell], new: &[Cell]) -> Option<Range<u16>> {
     let mut pairs = old.iter().zip(new);
     let start = pairs.position(|(a, b)| a != b)?;
@@ -80,7 +82,8 @@ pub fn changed_columns(old: &[Cell], new: &[Cell]) -> Option<Range<u16>> {
     Some(start as u16..end as u16)
 }
 
-/// Widen `columns` of a row until no glyph reaches across either end.
+/// Expand a nonempty interval within a normalized row to include the
+/// complete glyph at each edge. Both endpoints must lie in the row bounds.
 pub fn whole_glyphs(row: &[Cell], mut columns: Range<u16>) -> Range<u16> {
     let start = usize::from(columns.start);
     let last = usize::from(columns.end - 1);
