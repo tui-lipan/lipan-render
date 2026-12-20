@@ -7,7 +7,7 @@ emulator. It requires Rust 1.96 or later.
 
 ```toml
 [dependencies]
-lipan-render = "0.1.0"
+lipan-render = "0.1.2"
 ```
 
 ## Draw a frame
@@ -55,9 +55,12 @@ fn paint(out: &mut impl Write) -> io::Result<()> {
     let area = Rect::new(0, 0, 12, 1);
     let mut shown = Buffer::empty(area);
     let mut scratch = Buffer::empty(area);
-    for (i, label) in ["waiting", "ready", "waiting"].iter().enumerate() {
+    for (i, label) in ["東京 1", "東京 2", "東京 ✓"].iter().enumerate() {
         let mut frame = Frame::fresh(&mut scratch);
-        frame.write_ascii(0, 0, label, Style::new());
+        let ink = Style::new();
+        if !frame.try_write_label(area, label, ink) {
+            frame.buffer_mut().set_string(0, 0, label, ink);
+        }
         frame.buffer_mut(); // Finish any deferred background fill.
         write_ansi(out, &scratch, (i > 0).then_some(&shown))?;
         out.flush()?;
@@ -66,6 +69,12 @@ fn paint(out: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 ```
+
+Use `try_write_label` for a single fitting label on the next untouched row.
+It handles printable ASCII and selected two-column CJK letters. The check
+mark above takes the general Unicode path. A declined write leaves the row
+available for your own clipping or wrapping policy. For known printable
+ASCII, `write_ascii` remains the direct path.
 
 On lost output, redraw with `None`. After a resize the host clears uncovered
 areas. Logical damage includes changes to links and coverage. ANSI output
@@ -97,6 +106,7 @@ replies. Both companion libraries are development dependencies.
 - [API documentation](https://docs.rs/lipan-render)
 - [Design and integration](https://github.com/tui-lipan/lipan-render/blob/main/docs/design.md)
 - [Benchmarks](https://github.com/tui-lipan/lipan-render/tree/main/benches) and [qualification](https://github.com/tui-lipan/lipan-render/tree/main/qualification)
+- [Mixed-width results on AMD, Intel and Apple Silicon](https://github.com/tui-lipan/lipan-render/tree/main/docs/results/mixed)
 - [Paired processor trials and the termbox2 comparison](https://github.com/tui-lipan/lipan-render/blob/main/docs/processors.md)
 - [Grid and application measurements](https://github.com/tui-lipan/lipan-render/tree/main/docs/results)
 - [Contributing](https://github.com/tui-lipan/lipan-render/blob/main/CONTRIBUTING.md)
