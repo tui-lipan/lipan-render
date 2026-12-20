@@ -43,3 +43,21 @@ A host using partial paints must keep unchanged regions up to date. The
 [replay example](../examples/replay.rs) combines damage since both buffer
 generations. The [qualification suite](../qualification/) checks incremental
 output against fresh paints and row damage against an independent scan.
+
+## Measurements and validation
+
+The [grid and application study](results/) includes measurements before
+and after extraction, the cost of the first implementation and the effect
+of changing the ASCII overwrite loop. The standalone benchmark paints
+into one scratch grid. The framework's [row study](https://github.com/tui-lipan/tui-lipan/blob/main/docs/rendering/experiments/row-reuse.md)
+also tests two rotating buffers. Repeating A/B can match recycled storage
+even as every displayed character changes. Cycling three values and
+increasing a counter separate replacement cost from reuse.
+
+For the 0.1.0 integration we also built Rozi and Rozi Desktop at 2e163b7
+against tui-lipan 359000a1, lipan-render 2a73398 and lipan-vt 0.2.0 on Linux.
+In an isolated session we checked 1,024 ordered Unicode lines, a return
+marker after leaving Neovim, and the session scrollback test. A desktop
+capture under Sway with software rendering matched the pre-extraction
+image byte for byte. This checks a specific interaction and image.
+It does not measure GPU latency.
