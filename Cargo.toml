@@ -28,3 +28,6 @@ test = true
 [[bench]]
 name = "grid"
 harness = false
+
+[target.'cfg(any(unix, windows))'.dev-dependencies]
+lipan-pty = "0.2.1"

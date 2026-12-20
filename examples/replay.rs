@@ -2,6 +2,7 @@
 //!
 //! ```sh
 //! cargo run --quiet --example replay < session.vt > frames.ansi
+//! cargo run --quiet --example replay -- --pty > sample.ansi
 //! ```
 //!
 //! Each read is a presentation opportunity. This reproduces the visible text,
@@ -17,10 +18,48 @@ use lipan_vt::{CellAttrs as Attr, CellColor, Terminal, TerminalDamage};
 const SCREEN: Rect = Rect::new(0, 0, 80, 24);
 
 fn main() -> io::Result<()> {
-    replay(
-        io::stdin().lock(),
-        &mut io::BufWriter::new(io::stdout().lock()),
-    )
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    #[cfg(any(unix, windows))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--pty")) {
+        return sample_pty(&mut out);
+    }
+    replay(io::stdin().lock(), &mut out)
+}
+
+/// Use a fixed, noninteractive child. Interactive sessions also need an
+/// input loop, device replies, resize handling and a shutdown policy.
+#[cfg(any(unix, windows))]
+fn sample_pty(out: &mut impl Write) -> io::Result<()> {
+    use lipan_pty::{Command, PtySize, open};
+    let (master, slave) = open(PtySize::new(SCREEN.width, SCREEN.height))?;
+    #[cfg(unix)]
+    let mut command = Command::new("/bin/sh");
+    #[cfg(unix)]
+    command.args([
+        "-c",
+        r"printf '[32mLipan PTY[0m
+'",
+    ]);
+    #[cfg(windows)]
+    let mut command = Command::new("cmd.exe");
+    #[cfg(windows)]
+    command.args(["/d", "/c", "echo", "Lipan PTY"]);
+    let mut child = slave.spawn(command)?;
+    replay(io::BufReader::new(master), out)?;
+    if !child.wait()?.success() {
+        return Err(io::Error::other("sample child failed"));
+    }
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn live_pty_reaches_the_ansi_frame() {
+    let mut output = Vec::new();
+    sample_pty(&mut output).unwrap();
+    let mut check = Terminal::new(SCREEN.height, SCREEN.width, 0);
+    check.feed(&output);
+    assert!(check.text().contains("Lipan PTY"));
 }
 
 fn replay(mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
