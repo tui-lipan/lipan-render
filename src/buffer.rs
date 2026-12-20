@@ -1004,15 +1004,14 @@ impl Buffer {
     /// base for grapheme segmentation if an unclassified character follows it,
     /// even beyond the clip (combining marks, variation selectors, Hangul).
     fn write_cjk(&mut self, x: u16, y: u16, text: &str, limit: u16, style: Style) -> u16 {
-        let mut tail = text;
         let mut count = 0u16;
-        while count <= limit / 2
-            && let Some(letter) = tail.get(..3)
-            && is_cjk_double_width(letter)
-        {
+        for ch in text.chars().take(usize::from(limit / 2) + 1) {
+            if !is_cjk_letter(ch) {
+                break;
+            }
             count += 1;
-            tail = &tail[3..];
         }
+        let tail = &text[usize::from(count) * 3..];
         if tail.as_bytes().first().is_some_and(|b| !b.is_ascii()) {
             count = count.saturating_sub(1);
         }
