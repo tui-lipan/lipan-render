@@ -32,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "lipan-render"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bitflags",
  "lipan-pty",
