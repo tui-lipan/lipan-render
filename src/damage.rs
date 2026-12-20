@@ -22,8 +22,16 @@ impl Buffer {
         let cells = index * width..(index + 1) * width;
         let old = &previous.as_slice()[cells.clone()];
         let new = &self.as_slice()[cells];
-        let shared = previous.shared_run(self, index);
-        let changed = changed_around_run(old, new, shared);
+        let changed = if let Some((a, b)) = previous.comparable_bytes(self, index) {
+            let bounds = crate::buffer::changed_bytes(a, b);
+            let mut pairs = a[bounds.clone()].iter().zip(&b[bounds.clone()]);
+            pairs.position(|(x, y)| x != y).map(|first| {
+                let last = first + 1 + pairs.rposition(|(x, y)| x != y).map_or(0, |i| i + 1);
+                (bounds.start + first) as u16..(bounds.start + last) as u16
+            })
+        } else {
+            changed_around_run(old, new, previous.shared_run(self, index))
+        };
         debug_assert_eq!(changed, changed_columns(old, new), "damage on row {row}");
         let changed = changed?;
         let before = whole_glyphs(old, changed.clone());

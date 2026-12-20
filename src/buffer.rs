@@ -493,7 +493,7 @@ impl PartialEq for Buffer {
 
 /// Drop equal 16-byte chunks at either edge of a printable run.
 /// Return a conservative range for the remaining writes or comparisons.
-fn changed_bytes(old: &[u8], new: &[u8]) -> Range<usize> {
+pub(crate) fn changed_bytes(old: &[u8], new: &[u8]) -> Range<usize> {
     debug_assert_eq!(old.len(), new.len());
     if old == new {
         return 0..0;
@@ -577,6 +577,39 @@ impl Buffer {
         }
         let left = if start == 0 { changes.start } else { 0 };
         Some(AsciiDamage::Inspect(left..start + changes.end))
+    }
+
+    /// Full-width ASCII rows, or equally split labels with identical
+    /// padding, need only a byte comparison when the ink matches.
+    /// A change to a cell through a raw reference invalidates its run.
+    #[inline]
+    pub(crate) fn comparable_bytes<'a>(
+        &'a self,
+        other: &'a Self,
+        row: usize,
+    ) -> Option<(&'a [u8], &'a [u8])> {
+        let a = self.rows.get(row)?;
+        let b = other.rows.get(row)?;
+        let width = self.area.width;
+        if a.uniform.end != width || b.uniform != a.uniform || a.uniform.is_empty() {
+            return None;
+        }
+        let start = row * usize::from(width);
+        let len = if a.uniform.start == 0 {
+            usize::from(width)
+        } else {
+            let split = usize::from(a.uniform.start);
+            if !a.padded || !b.padded || self.content[start + split] != other.content[start + split]
+            {
+                return None;
+            }
+            split
+        };
+        if !self.content[start].same_attributes(&other.content[start]) {
+            return None;
+        }
+        let range = start..start + len;
+        Some((&self.ascii[range.clone()], &other.ascii[range]))
     }
 
     /// Matching bytes and one style per run make the intersection either
@@ -1289,6 +1322,26 @@ impl Buffer {
         let start = row * width;
         let bytes = &mut self.ascii[start..start + width];
         let resolved = base.patch(ink);
+        // Full rows have no padding. Compare against resolved ink, even
+        // when the pending background differs from the text style.
+        if split == 0 && text.len() == width {
+            if !self.content[start].same_attributes(&Cell::styled_ascii(b' ', resolved)) {
+                return false;
+            }
+            let changed = changed_bytes(bytes, text.as_bytes());
+            if !changed.is_empty() {
+                let source = &text.as_bytes()[changed.clone()];
+                bytes[changed.clone()].copy_from_slice(source);
+                for (cell, &byte) in self.content[start + changed.start..start + changed.end]
+                    .iter_mut()
+                    .zip(source)
+                {
+                    cell.glyph = Glyph::Ascii(byte);
+                }
+            }
+            self.clear_output(self.area.x, y, width);
+            return true;
+        }
         if !self.content[start + split].same_attributes(&Cell::styled_ascii(b' ', base))
             || (!tracked.padded
                 && !bytes[text.len().max(split)..]
@@ -1378,7 +1431,7 @@ impl Buffer {
         tail.fill_with(|| Cell::styled_ascii(b' ', base));
         if let Some(longest) = tracked
             && !tail.is_empty()
-            && (extend_with_padding || tail.len() > longest.len())
+            && (extend_with_padding || tail.len() >= longest.len())
         {
             let end = x + tail.len() as u16;
             self.ascii[row + usize::from(x)..row + usize::from(end)].fill(b' ');

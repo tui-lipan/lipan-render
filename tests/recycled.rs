@@ -1,0 +1,93 @@
+use lipan_render::{
+    Buffer, Cell, Frame, Hyperlink, Modifier, Rect, Style, TerminalColor as Color, UnderlineStyle,
+};
+use std::sync::Arc;
+
+#[test]
+fn recycled_rows_match_fresh_paints_and_complete_damage() {
+    // The paint target is two frames old. Damage is relative to the most
+    // recently presented frame. Neither comparison may assume they coincide.
+    for width in [1u16, 15, 16, 17, 47, 80, 160] {
+        let area = Rect::new(4, 3, width, 3);
+        let mut current = Buffer::empty(area);
+        let mut scratch = current.clone();
+        let mut rng = 2654435761u32;
+        for generation in 0..256 {
+            let mut reference = Buffer::empty(area);
+            let mut frame = Frame::fresh(&mut scratch);
+            let base = Style::new().bg(if generation % 11 < 9 {
+                Color::Blue
+            } else {
+                Color::Reset
+            });
+            frame.set_screen_background(base);
+            reference.set_style(area, base);
+            for y in area.y..area.bottom() {
+                rng ^= rng << 13;
+                rng ^= rng >> 17;
+                rng ^= rng << 5;
+                let n = usize::from(match generation % 32 {
+                    0..=9 => width,
+                    10..=18 => width / 2,
+                    19..=24 => width / 3,
+                    _ => (rng as u16) % width,
+                });
+                let mut text = "a".repeat(n);
+                if n > 0 {
+                    let i = rng as usize % n;
+                    text.replace_range(i..i + 1, if generation % 3 == 0 { "b" } else { " " });
+                }
+                let ink = if generation % 17 < 14 {
+                    Style::new().fg(Color::Green)
+                } else {
+                    Style::new().add_modifier(Modifier::BOLD)
+                };
+                frame.write_ascii(area.x, y, &text, ink);
+                for (offset, byte) in text.bytes().enumerate() {
+                    let cell = &mut reference[(area.x + offset as u16, y)];
+                    cell.set_char(char::from(byte)).set_style(ink);
+                }
+            }
+            let target = frame.buffer_mut();
+            if generation % 7 == 0 {
+                for buffer in [&mut *target, &mut reference] {
+                    let cell = &mut buffer[(area.x + width / 2, 4)];
+                    cell.link = Some(Arc::new(Hyperlink::new(5, "target".into())));
+                    cell.transparent = true;
+                    cell.pane_color = true;
+                    cell.underline = UnderlineStyle::Curly;
+                }
+            }
+            if generation % 13 == 0 {
+                for buffer in [&mut *target, &mut reference] {
+                    buffer.put(area.x, 3, "界", 2, Style::new());
+                }
+            }
+            assert_eq!(target.as_slice(), reference.as_slice());
+            for y in area.y..area.bottom() {
+                let mut diff =
+                    (area.x..area.right()).filter(|&x| current[(x, y)] != reference[(x, y)]);
+                let expected = diff.next().map(|x| x..diff.next_back().unwrap_or(x) + 1);
+                assert_eq!(target.row_damage(&current, y), expected);
+            }
+            std::mem::swap(&mut current, &mut scratch);
+        }
+    }
+}
+
+#[test]
+fn clipped_edges_and_link_only_changes() {
+    let area = Rect::new(u16::MAX - 4, u16::MAX - 1, 12, 8);
+    let mut b = Buffer::empty(area);
+    assert_eq!(b.area(), Rect::new(area.x, area.y, 4, 1));
+    let before = b.clone();
+    b.set_string(area.x, area.y, "ab界c", Style::new());
+    assert_eq!(b.row_damage(&before, area.y), Some(area.x..u16::MAX));
+    let before = b.clone();
+    b[(area.x + 2, area.y)].link = Some(Arc::new(Hyperlink::new(1, "a".into())));
+    assert_eq!(b.row_damage(&before, area.y), Some(area.x + 2..u16::MAX));
+    assert_eq!(b.row_damage(&before, u16::MAX), None);
+    let mut frame = Frame::fresh(&mut b);
+    frame.write_ascii(area.x, area.y, "abcd", Style::new());
+    assert_eq!(frame.buffer_mut()[(area.x + 2, area.y)], Cell::new("c"));
+}
