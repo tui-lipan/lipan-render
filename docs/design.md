@@ -69,3 +69,38 @@ single line for every underline can select `Changes::<false>::in_area`
 and `Cell::same_output_for::<false>` starting with 0.1.1. This keeps
 shape-only changes out of that host's output. Logical row damage still
 includes the shape, so captures and graphical hosts retain the decoration.
+
+## Mixed-width labels
+
+A label can replace the next untouched row of a fresh frame if it begins
+at the grid's left edge and fits in the supplied columns. Printable ASCII
+and the renderer's two-column CJK letters have independent glyphs when
+they form the entire line. Validate the whole string before committing
+anything. A following combining mark, variation selector, tab or newline
+can require different layout.
+
+```rust
+use lipan_render::{Buffer, Frame, Rect, Style};
+
+let row = Rect::new(0, 0, 16, 1);
+let mut grid = Buffer::empty(row);
+let mut frame = Frame::fresh(&mut grid);
+let text = "build 東京";
+if !frame.try_write_label(row, text, Style::new()) {
+    frame.buffer_for_rows(row).set_stringn(0, 0, text, 16, Style::new());
+}
+assert_eq!(frame.buffer_mut()[(6, 0)].width(), 2);
+```
+
+The example clips when the request is declined. Hosts can instead wrap
+or insert an ellipsis. Use `write_ascii` for known ASCII and `put` for
+a terminal glyph whose width the emulator already resolved.
+
+Each tracked row stores at most one label. A 160-column label holds up to
+240 UTF-8 bytes, plus string capacity and row metadata. The strings reuse
+their allocations until row tracking is discarded. Raw edits invalidate
+the affected label. The renderer checks the exact text, lead style and any
+padding before reusing cells. Two equal-length labels of the same column
+width may reuse an unchanged prefix and suffix. Both byte boundaries are
+rounded out to whole glyphs. Logical damage independently checks against
+the presented grid, which may have different contents than the paint target.
