@@ -1,0 +1,15 @@
+[package]
+name = "lipan-render-qualification"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MPL-2.0"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+lipan-render = { path = "..", features = ["graphics"] }
+lipan-vt = "=0.2.0"
+unicode-segmentation = "1.10"
+unicode-width = "0.2.3"
