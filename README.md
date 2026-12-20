@@ -97,6 +97,7 @@ replies. Both companion libraries are development dependencies.
 - [API documentation](https://docs.rs/lipan-render)
 - [Design and integration](https://github.com/tui-lipan/lipan-render/blob/main/docs/design.md)
 - [Benchmarks](https://github.com/tui-lipan/lipan-render/tree/main/benches) and [qualification](https://github.com/tui-lipan/lipan-render/tree/main/qualification)
+- [Paired processor trials and the termbox2 comparison](https://github.com/tui-lipan/lipan-render/blob/main/docs/processors.md)
 - [Grid and application measurements](https://github.com/tui-lipan/lipan-render/tree/main/docs/results)
 - [Contributing](https://github.com/tui-lipan/lipan-render/blob/main/CONTRIBUTING.md)
 - [MPL-2.0](https://github.com/tui-lipan/lipan-render/blob/main/LICENSE) and [attribution](https://github.com/tui-lipan/lipan-render/blob/main/NOTICE.md)

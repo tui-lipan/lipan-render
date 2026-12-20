@@ -6,7 +6,7 @@ rust-version = "1.96"
 license = "MPL-2.0"
 description = "Unicode terminal cell grids, incremental painting, damage tracking and ANSI output"
 repository = "https://github.com/tui-lipan/lipan-render"
-include = ["/src/**", "/tests/**", "/examples/**", "/benches/**", "/README.md", "/NOTICE.md", "/LICENSE"]
+include = ["/src/**", "/tests/**", "/examples/**", "/benches/grid.rs", "/README.md", "/NOTICE.md", "/LICENSE"]
 keywords = ["terminal", "tui", "ansi", "unicode", "rendering"]
 categories = ["command-line-interface", "rendering"]
 
