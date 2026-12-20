@@ -17,6 +17,8 @@ pub mod buffer;
 pub mod damage;
 mod frame;
 pub mod layout;
+pub mod output;
+pub mod sgr;
 pub mod style;
 pub mod text;
 

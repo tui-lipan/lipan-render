@@ -51,6 +51,7 @@ fn resets_attributes_and_preserves_named_indexed_rgb_and_underline_changes() {
     frame[(1, 0)].underline = UnderlineStyle::Curly;
     frame[(2, 0)].modifier.remove(Modifier::BOLD);
     frame[(3, 0)].fg = Color::Reset;
+    frame[(3, 0)].bg = Color::LightGreen;
     send(&mut screen, &frame, None);
     let row = screen.row(0).unwrap();
     let cells = row.cells();
@@ -65,6 +66,10 @@ fn resets_attributes_and_preserves_named_indexed_rgb_and_underline_changes() {
     assert!(!cells[2].attributes().contains(Attr::BOLD));
     assert!(cells[2].attributes().contains(Attr::DIM));
     assert_eq!(cells[3].foreground(), CellColor::FOREGROUND);
+    assert_eq!(
+        cells[3].background(),
+        CellColor::Named(NamedColor::BrightGreen)
+    );
     assert_eq!(cells[4].background(), CellColor::BACKGROUND);
     assert_eq!(cells[4].attributes(), Attr::empty());
 
