@@ -10,10 +10,13 @@ import platform
 import random
 import subprocess
 import tempfile
+import urllib.request
 from pathlib import Path
 from statistics import median
 
 RELEASE = "20fd1e12fbe4f7341b141dde2cfd66218a64d1bf"
+TERMBOX = "0e801fd9808a94dbded47ddf86bea4f93049d64d"
+HEADER = "0ba7a4bbce31f98b337c0bd6df2758ef5ce4f5907cb0822cd16569ba1b56bc61"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -33,6 +36,34 @@ def build(path, revision, driver):
     executable, = (m["executable"] for m in map(json.loads, messages.splitlines())
                    if m.get("executable") and m["target"]["name"] == "grid")
     return executable
+
+
+def build_peer(work, driver, info):
+    candidate = work / "candidate"
+    sources = candidate / "benches/peer"
+    peer = work / "termbox2"
+    peer.mkdir()
+    url = f"https://raw.githubusercontent.com/termbox/termbox2/{TERMBOX}/termbox2.h"
+    with urllib.request.urlopen(url, timeout=60) as response:
+        header = response.read()
+    if hashlib.sha256(header).hexdigest() != HEADER:
+        raise ValueError("termbox2.h checksum mismatch")
+    (peer / "termbox2.h").write_bytes(header)
+    libs = ["-lutil"] if platform.system() == "Linux" else []
+    run("cc", "-O3", "-std=c17", "-I", peer, sources / "termbox.c",
+        "-o", peer / "run", *libs)
+    info.update(termbox2=TERMBOX, cc=run("cc", "--version"), term="xterm-256color")
+
+    # A separate example uses prepare() directly, without changing either
+    # timed binary or adding a dependency to the public renderer.
+    example = candidate / "examples/peer"
+    example.mkdir()
+    (example / "grid.rs").write_text(driver + (sources / "replay.rs").read_text())
+    (example / "main.rs").write_text(
+        "#[allow(dead_code)] mod grid; fn main() -> std::io::Result<()> { grid::compare() }")
+    run("cargo", "build", "--release", "--locked", "--example", "peer", cwd=candidate,
+        env={**os.environ, "CARGO_TARGET_DIR": str(candidate / "target")})
+    return candidate / "target/release/examples/peer"
 
 
 def host():
@@ -61,7 +92,7 @@ def host():
     return info
 
 
-def verify(work, binaries, output):
+def verify(work, binaries, output, checker, peer_output):
     cases = {}
     for flags, expected in [([], 16), (["--labels"], 6)]:
         rows = list(csv.DictReader(run(binaries["base"], *flags).splitlines()))
@@ -78,12 +109,23 @@ def verify(work, binaries, output):
             if traces[0] != traces[1]:
                 raise ValueError(f"ANSI mismatch for {case}")
             output[case] = [hashlib.sha256(data).hexdigest() for data in traces[0]]
-            cases[case] = flags, int(row["samples"]), list(map(len, traces[0][1:]))
+            lengths = [len(data) for data in traces[0][1:]]
+            expected_sizes = dict(base=lengths, candidate=lengths)
+            if checker and not flags:
+                peer = work / "termbox2" / case
+                peer.mkdir()
+                run(checker, case, work / "base" / case, peer.parent / "run", cwd=peer,
+                    env={**os.environ, "TERM": "xterm-256color"})
+                data = [(peer / f"{i}.ans").read_bytes() for i in range(3)]
+                peer_output[case] = [hashlib.sha256(frame).hexdigest() for frame in data]
+                expected_sizes["termbox2"] = list(map(len, data[1:]))
+            cases[case] = flags, int(row["samples"]), expected_sizes
     return cases
 
 
-def measure(results, binaries, cases, blocks):
+def measure(results, binaries, cases, blocks, work):
     paired = {case: [] for case in cases}
+    peers = []
     order = list(cases)
     rng = random.Random(47913)
     with gzip.open(results / "samples.csv.gz", "wt", newline="") as raw, \
@@ -94,22 +136,41 @@ def measure(results, binaries, cases, blocks):
         pair.writerow(["case", "block", "first", "base_ns", "candidate_ns", "change_pct"])
         for block in range(blocks):
             rng.shuffle(order)
-            versions = list(binaries) if block % 2 == 0 else list(reversed(binaries))
             for case in order:
                 flags, count, lengths = cases[case]
+                versions = list(binaries) if block % 2 == 0 else list(reversed(binaries))
+                if "termbox2" in lengths:
+                    versions.insert(block % 3, "termbox2")
                 medians = {}
                 for name in versions:
-                    rows = run(binaries[name], *flags, "--raw", case).splitlines()
+                    if name == "termbox2":
+                        peer = work / name
+                        with (peer / case / "runs").open("rb") as fixture:
+                            rows = run(peer / "run", str(count), stdin=fixture,
+                                       env={**os.environ, "TERM": "xterm-256color"}).splitlines()
+                    else:
+                        rows = run(binaries[name], *flags, "--raw", case).splitlines()
                     times, sizes = zip(*(map(int, row.split()) for row in rows))
-                    if len(times) != count or list(sizes) != lengths * (count // 2):
+                    if len(times) != count or list(sizes) != lengths[name] * (count // 2):
                         raise ValueError(f"invalid timed samples for {case} {name}")
                     samples.writerows((case, block, name, i, t, sizes[i])
                                       for i, t in enumerate(times))
                     medians[name] = median(times)
                 base, candidate = medians["base"], medians["candidate"]
                 change = 100 * (candidate / base - 1)
-                pair.writerow([case, block, next(iter(medians)), base, candidate, change])
+                pair.writerow([case, block, "base" if block % 2 == 0 else "candidate",
+                               base, candidate, change])
+                if "termbox2" in medians:
+                    peer_ns = medians["termbox2"]
+                    peers.append([case, block, " ".join(versions), candidate,
+                                  peer_ns, peer_ns / candidate])
                 paired[case].append((base, candidate, change))
+    if peers:
+        with (results / "termbox2.csv").open("w", newline="") as out:
+            writer = csv.writer(out)
+            writer.writerow(["case", "block", "order", "candidate_ns", "termbox2_ns",
+                             "termbox2_over_candidate"])
+            writer.writerows(peers)
     with (results / "summary.csv").open("w", newline="") as f:
         summary = csv.writer(f)
         summary.writerow(["case", "base_ns", "candidate_ns", "paired_change_pct"])
@@ -121,6 +182,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path, help="new directory for measurements")
     parser.add_argument("--blocks", type=int, default=8, help="even number of pairs per case")
+    parser.add_argument("--termbox2", action="store_true", help="include termbox2 grid trials")
     args = parser.parse_args()
     if args.blocks < 2 or args.blocks % 2:
         parser.error("--blocks must be positive and even")
@@ -130,14 +192,19 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         binaries = {name: build(work / name, sha, driver) for name, sha in revisions.items()}
-        info = host()
+        info = {}
+        checker = build_peer(work, driver, info) if args.termbox2 else None
+        info.update(host())
         info.update(revisions=revisions, blocks=args.blocks,
                     driver_sha256=hashlib.sha256(driver.encode()).hexdigest())
         (args.results / "host.json").write_text(json.dumps(info, indent=2) + "\n")
         digests = {}
-        cases = verify(work, binaries, digests)
+        peer_digests = {}
+        cases = verify(work, binaries, digests, checker, peer_digests)
+        if peer_digests:
+            (args.results / "termbox2-ansi.json").write_text(json.dumps(peer_digests, indent=2) + "\n")
         (args.results / "ansi.json").write_text(json.dumps(digests, indent=2) + "\n")
-        measure(args.results, binaries, cases, args.blocks)
+        measure(args.results, binaries, cases, args.blocks, work)
     print((args.results / "summary.csv").read_text())
 
 

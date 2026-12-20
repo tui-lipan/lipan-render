@@ -19,7 +19,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup default 1.96.0
-      - run: python3 benches/processors.py target/qualification
+      - run: python3 benches/processors.py target/qualification --termbox2 --blocks 12
       - uses: actions/upload-artifact@v6
         with:
           name: pairs-${{ matrix.runner }}-${{ github.sha }}
