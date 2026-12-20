@@ -91,3 +91,30 @@ fn clipped_edges_and_link_only_changes() {
     frame.write_ascii(area.x, area.y, "abcd", Style::new());
     assert_eq!(frame.buffer_mut()[(area.x + 2, area.y)], Cell::new("c"));
 }
+
+#[test]
+fn moving_grid_preserves_rows_and_consecutive_regions_clear_their_own_contents() {
+    let mut buffer = Buffer::with_lines(["abc", "xyz"]);
+    buffer.set_origin((3, 4).into());
+    assert_eq!(buffer.ascii_row(3), None);
+    assert_eq!(buffer[(3, 5)].symbol(), "x");
+    let mut frame = Frame::new(&mut buffer);
+    frame.begin_region(Rect::new(3, 4, 3, 1), Style::new().bg(Color::Blue));
+    frame.begin_region(Rect::new(3, 5, 3, 1), Style::new().bg(Color::Red));
+    let result = frame.buffer_mut();
+    for x in 3..6 {
+        assert_eq!(result[(x, 4)].symbol(), " ");
+        assert_eq!(result[(x, 4)].bg, Color::Blue);
+        assert_eq!(result[(x, 5)].bg, Color::Red);
+    }
+    result.repeat_symbol([(3, 4), (5, 5)].into_iter(), "界", None);
+    assert_eq!(result[(4, 4)].offset(), 1);
+    assert_eq!(result[(5, 5)].symbol(), " ");
+}
+
+#[test]
+#[should_panic(expected = "cell outside grid")]
+fn writing_past_right_edge_cannot_alias_the_next_row() {
+    let mut buf = Buffer::empty(Rect::new(0, 0, 3, 2));
+    buf[(3, 0)].set_char('Z');
+}

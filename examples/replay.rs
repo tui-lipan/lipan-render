@@ -35,11 +35,7 @@ fn sample_pty(out: &mut impl Write) -> io::Result<()> {
     #[cfg(unix)]
     let mut command = Command::new("/bin/sh");
     #[cfg(unix)]
-    command.args([
-        "-c",
-        r"printf '[32mLipan PTY[0m
-'",
-    ]);
+    command.args(["-c", r"printf '\033[32mLipan PTY\033[0m\n'"]);
     #[cfg(windows)]
     let mut command = Command::new("cmd.exe");
     #[cfg(windows)]

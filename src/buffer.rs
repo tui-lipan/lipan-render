@@ -31,7 +31,12 @@ pub fn is_cjk_double_width(symbol: &str) -> bool {
 /// Whether every byte of `text` is printable ASCII, which makes it exactly one cell per byte.
 #[inline]
 pub fn is_printable_ascii(text: &str) -> bool {
-    text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+    // Reduce a row in parallel while retaining an early exit on long
+    // mixed input (e.g. paragraphs with a control near the beginning).
+    text.as_bytes().chunks(256).all(|part| {
+        part.iter()
+            .fold(true, |valid, b| valid & matches!(b, b' '..=b'~'))
+    })
 }
 
 // Validate the single-byte glyphs once at compile time. Hosts and captures
@@ -521,9 +526,10 @@ pub enum AsciiDamage {
 }
 
 impl Buffer {
-    /// One printable byte per column, with the first cell's attributes throughout.
+    /// Tracked raw ASCII bytes with uniform attributes, including controls
+    /// if supplied through a low-level API. Use [crate::write_ansi] for output.
     pub fn ascii_row(&self, y: u16) -> Option<&[u8]> {
-        let row = usize::from(y - self.area.y);
+        let row = usize::from(y.checked_sub(self.area.y)?);
         let width = usize::from(self.area.width);
         if self.rows.get(row)?.uniform != (0..self.area.width) {
             return None;
@@ -669,6 +675,13 @@ impl Buffer {
     #[inline]
     pub fn area(&self) -> Rect {
         self.area
+    }
+
+    /// Move this grid without changing its cells, row tracking or output.
+    /// Clamp the origin so the exclusive right and bottom edges still fit.
+    pub fn set_origin(&mut self, pos: Position) {
+        self.area.x = pos.x.min(u16::MAX - self.area.width);
+        self.area.y = pos.y.min(u16::MAX - self.area.height);
     }
 
     /// Allocate a blank grid. Bound dimensions before passing untrusted geometry.
@@ -824,8 +837,18 @@ impl Buffer {
         symbol: &str,
         fg: Option<Color>,
     ) {
-        let glyph = Glyph::new(symbol);
         let width = glyph_width(symbol).max(1);
+        if width > 1 {
+            let style = Style {
+                fg,
+                ..Style::default()
+            };
+            for (x, y) in positions {
+                self.put(x, y, symbol, width, style);
+            }
+            return;
+        }
+        let glyph = Glyph::new(symbol);
         for pos @ (x, y) in positions {
             // A border can cross an existing glyph on either side. Keep the
             // precomputed symbol on the common single-column path.
@@ -1325,8 +1348,21 @@ impl Buffer {
         // Full rows have no padding. Compare against resolved ink, even
         // when the pending background differs from the text style.
         if split == 0 && text.len() == width {
-            if !self.content[start].same_attributes(&Cell::styled_ascii(b' ', resolved)) {
-                return false;
+            let target = Cell::styled_ascii(b' ', resolved);
+            if !self.content[start].same_attributes(&target) {
+                if bytes != text.as_bytes() {
+                    return false;
+                }
+                // A tracked row consists solely of unlinked opaque ASCII.
+                // Restyle it without replacing or dropping the glyphs.
+                for cell in &mut self.content[start..start + width] {
+                    cell.fg = target.fg;
+                    cell.bg = target.bg;
+                    cell.modifier = target.modifier;
+                    cell.underline_color = target.underline_color;
+                }
+                self.clear_output(self.area.x, y, width);
+                return true;
             }
             let changed = changed_bytes(bytes, text.as_bytes());
             if !changed.is_empty() {
@@ -1506,6 +1542,7 @@ impl<P: Into<Position>> Index<P> for Buffer {
     #[inline]
     fn index(&self, point: P) -> &Cell {
         let p = point.into();
+        assert!(self.area.contains(p), "cell outside grid");
         &self.content[self.index_of(p.x, p.y)]
     }
 }
@@ -1513,6 +1550,7 @@ impl<P: Into<Position>> IndexMut<P> for Buffer {
     #[inline]
     fn index_mut(&mut self, point: P) -> &mut Cell {
         let p = point.into();
+        assert!(self.area.contains(p), "cell outside grid");
         let index = self.index_of(p.x, p.y);
         self.invalidate_columns(p.x, p.y, 1);
         &mut self.content[index]

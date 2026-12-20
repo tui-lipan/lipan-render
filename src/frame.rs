@@ -60,6 +60,12 @@ impl<'a> Frame<'a> {
     /// The cells around it keep stale content from earlier paints.
     #[inline]
     pub fn begin_region(&mut self, area: Rect, style: Style) {
+        if matches!(
+            self.background,
+            Background::PendingRows { .. } | Background::PendingInterior(..)
+        ) {
+            self.buffer_mut();
+        }
         // Whole rows have no crossing glyphs. Let the first opaque label
         // supply the row and its padding just as on a full repaint.
         if area.width == self.area().width
