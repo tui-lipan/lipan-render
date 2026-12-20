@@ -106,3 +106,37 @@ fn a_short_write_is_reported() {
     let error = write_ansi(&mut &mut bytes[..], &frame, None).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::WriteZero);
 }
+
+#[test]
+fn cached_ascii_cannot_inject_commands_after_a_printable_prefix() {
+    let mut screen = Terminal::new(1, 8, 0);
+    let mut frame = Buffer::empty(Rect::new(0, 0, 8, 1));
+    let bytes = b"A\x1b[2J\x07 Z";
+    frame.put_run(
+        0,
+        0,
+        lipan_render::buffer::TextRun::Ascii(bytes),
+        Style::default(),
+    );
+    assert_eq!(frame.ascii_row(0), Some(bytes.as_slice()));
+    send(&mut screen, &frame, None);
+    assert_eq!(screen.bell_count(), 0);
+    assert_eq!(screen.text(), "A [2J  Z");
+}
+
+#[test]
+fn rgb_prefix_reserves_the_terminator_for_three_digit_components() {
+    let old = (Color::Reset, Color::Reset);
+    let new = (Color::Rgb(255, 255, 255), Color::Reset);
+    let mut bytes = [0; 19];
+    assert_eq!(
+        lipan_render::sgr::rgb_prefix(&mut bytes[..18], old, new),
+        None
+    );
+    assert_eq!(bytes, [0; 19]);
+    assert_eq!(
+        lipan_render::sgr::rgb_prefix(&mut bytes, old, new),
+        Some(19)
+    );
+    assert_eq!(&bytes, b"\x1b[38;2;255;255;255m");
+}

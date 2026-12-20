@@ -141,10 +141,12 @@ pub fn named_slot(value: Color) -> Option<u8> {
     })
 }
 /// Pack a foreground gradient with its text when no background change intervenes.
-/// Provide at least eighteen bytes. The returned length excludes any text.
+/// Returns `None` if fewer than nineteen bytes are available or the change
+/// needs a different encoding. The returned length excludes any text.
 #[inline]
 pub fn rgb_prefix(bytes: &mut [u8], old: (Color, Color), new: (Color, Color)) -> Option<usize> {
-    if old.1 == new.1
+    if bytes.len() >= 19
+        && old.1 == new.1
         && let Color::Rgb(r, g, b) = new.0
     {
         bytes[..6].copy_from_slice(b"\x1b[38;2");
