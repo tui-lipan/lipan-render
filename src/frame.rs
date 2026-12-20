@@ -144,9 +144,15 @@ impl<'a> Frame<'a> {
 
     /// A left-aligned label can initialize the next untouched row in one
     /// pass. The tail still gets the pending background, even outside the label.
+    /// Non-ASCII text is painted through the regular grapheme-aware path.
     #[inline]
     pub fn write_ascii(&mut self, x: u16, y: u16, text: &str, style: Style) {
         let bounds = self.area();
+        if !text.is_ascii() {
+            self.buffer_for_rows(Rect::new(x, y, bounds.width, 1))
+                .set_string(x, y, text, style);
+            return;
+        }
         if x == bounds.x && y < bounds.bottom() {
             let base = match self.background {
                 Background::PendingReset if y == bounds.y => {

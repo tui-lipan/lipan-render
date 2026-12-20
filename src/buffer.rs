@@ -300,7 +300,6 @@ impl Cell {
     pub fn reset(&mut self) {
         *self = Self::EMPTY;
     }
-    #[cfg(not(target_arch = "wasm32"))]
     #[inline]
     pub fn ascii(&self) -> Option<u8> {
         match self.glyph {
@@ -309,7 +308,6 @@ impl Cell {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[inline]
     pub fn cjk(&self) -> Option<&[u8; 3]> {
         match &self.glyph {
@@ -411,7 +409,6 @@ impl Cell {
 
     // A conservative shortcut for scanning a plain run. The caller must
     // use same_output at the first mismatch, including on styled text.
-    #[cfg(not(target_arch = "wasm32"))]
     #[inline]
     pub fn same_plain_output(&self, other: &Self) -> bool {
         let (Glyph::Ascii(a), Glyph::Ascii(b)) = (&self.glyph, &other.glyph) else {
@@ -426,6 +423,7 @@ impl Cell {
             & (other.underline_color == Color::Reset)
             & (self.occupancy == other.occupancy)
             & (self.modifier == other.modifier)
+            & (self.underline == other.underline)
             & (self.solid_background == other.solid_background)
     }
 
@@ -441,6 +439,7 @@ impl Cell {
     #[inline]
     fn same_output_style(&self, other: &Self) -> bool {
         self.same_paint_attributes(other)
+            && (!self.modifier.contains(Modifier::UNDERLINED) || self.underline == other.underline)
             && ((self.underline_color == Color::Reset && other.underline_color == Color::Reset)
                 || self.terminal_underline_color() == other.terminal_underline_color())
     }
@@ -516,7 +515,6 @@ fn changed_bytes(old: &[u8], new: &[u8]) -> Range<usize> {
     first..old.len() - last
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub enum AsciiDamage {
     All,
     Inspect(Range<usize>),
@@ -524,7 +522,6 @@ pub enum AsciiDamage {
 
 impl Buffer {
     /// One printable byte per column, with the first cell's attributes throughout.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn ascii_row(&self, y: u16) -> Option<&[u8]> {
         let row = usize::from(y - self.area.y);
         let width = usize::from(self.area.width);
@@ -536,9 +533,10 @@ impl Buffer {
 
     /// Compare the styles and exact bytes of the uniform ASCII suffix.
     /// Only skip inspecting prefix cells when both rows have tracked labels.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn ascii_damage(&self, other: &Self, row: usize) -> Option<AsciiDamage> {
-        debug_assert_eq!(self.area, other.area);
+        if self.area != other.area {
+            return None;
+        }
         let old_row = self.rows.get(row)?;
         let a = &old_row.uniform;
         let new_row = other.rows.get(row)?;
@@ -700,7 +698,11 @@ impl Buffer {
         self.content[start..].fill_with(blank);
     }
 
-    pub fn resize(&mut self, area: Rect) {
+    /// Discard the current contents and initialize a blank grid. Dimensions
+    /// are clipped so that exclusive bounds fit in the coordinate space.
+    pub fn resize(&mut self, mut area: Rect) {
+        area.width = area.right() - area.x;
+        area.height = area.bottom() - area.y;
         self.area = area;
         self.graphics.clear();
         self.rows.clear();
@@ -910,10 +912,17 @@ impl Buffer {
         count
     }
 
+    /// Write one run, clipping to the right edge.
+    /// Panics if an ASCII run contains non-ASCII bytes.
     #[inline]
     pub fn put_run(&mut self, x: u16, y: u16, run: TextRun<'_>, style: Style) {
         match run {
-            TextRun::Ascii(bytes) => self.write_ascii(x, y, bytes, style),
+            TextRun::Ascii(bytes) => {
+                let limit = usize::from(self.area.right().saturating_sub(x)).min(bytes.len());
+                let bytes = &bytes[..limit];
+                assert!(bytes.is_ascii(), "expected ASCII run");
+                self.write_ascii(x, y, bytes, style)
+            }
             TextRun::Cluster(symbol, width) => self.put(x, y, symbol, width, style),
         }
     }
@@ -996,8 +1005,14 @@ impl Buffer {
             .iter()
             .map(|line| line.width())
             .max()
-            .unwrap_or_default() as u16;
-        let mut buf = Self::empty(Rect::new(0, 0, width, N as u16));
+            .unwrap_or_default()
+            .min(usize::from(u16::MAX)) as u16;
+        let mut buf = Self::empty(Rect::new(
+            0,
+            0,
+            width,
+            u16::try_from(N).expect("too many rows"),
+        ));
         for (y, line) in lines.into_iter().enumerate() {
             buf.set_string(0, y as u16, line, Style::default());
         }
@@ -1089,7 +1104,6 @@ impl Buffer {
     }
 
     /// The terminal uses the encoded anchor in place of its logical content.
-    #[cfg(not(target_arch = "wasm32"))]
     #[inline]
     pub fn output_cell(&self, x: u16, y: u16) -> &Cell {
         #[cfg(feature = "graphics")]
@@ -1312,14 +1326,19 @@ impl Buffer {
 
     /// Clear a clipped row and write printable ASCII over it in a single pass.
     /// Every column gets a fresh cell, even when the source ends mid-row.
+    /// Panics for invalid rectangles or non-ASCII spans. For arbitrary text
+    /// use [Buffer::set_string] instead.
     pub fn replace_ascii_row<'a>(
         &mut self,
         area: Rect,
         base: Style,
         spans: impl IntoIterator<Item = Span<'a>>,
     ) {
-        debug_assert_eq!(area.height, 1);
-        debug_assert_eq!(area.intersection(self.area), area);
+        if area.is_empty() {
+            return;
+        }
+        assert_eq!(area.height, 1);
+        assert_eq!(area.intersection(self.area), area);
         self.invalidate_columns(area.x, area.y, area.width);
         self.clear_row_edges(area, area.y);
         let start = self.index_of(area.x, area.y);
@@ -1333,7 +1352,7 @@ impl Buffer {
         let row = start - usize::from(x);
         for span in spans {
             let bytes = span.content.as_bytes();
-            debug_assert!(is_printable_ascii(&span.content));
+            assert!(bytes.is_ascii(), "expected ASCII span");
             let (run, rest) = tail.split_at_mut(bytes.len().min(tail.len()));
             let style = base.patch(span.style);
             for (cell, &byte) in run.iter_mut().zip(bytes) {
