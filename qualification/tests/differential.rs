@@ -139,6 +139,13 @@ fn moving_recycled_rows_match_fresh_paints() {
                 if len > 0 && random.next().is_multiple_of(5) {
                     label.replace_range(0..1, "*");
                 }
+                if len >= 2 && (step + usize::from(y)) % 5 < 2 {
+                    let at = random.next() as usize % (usize::from(len) - 1);
+                    label.replace_range(at..at + 2, random.pick(&["京", "海", "か", "가"]));
+                    assert!(paint.try_write_label(Rect::new(area.x, y, width, 1), &label, style));
+                    reference.set_string(area.x, y, &label, style);
+                    continue;
+                }
                 paint.write_ascii(area.x, y, &label, style);
                 for (offset, ch) in label.chars().enumerate() {
                     reference[(area.x + offset as u16, y)]

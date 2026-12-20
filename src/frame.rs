@@ -151,6 +151,37 @@ impl<'a> Frame<'a> {
         };
     }
 
+    /// Try to paint a complete, left-aligned label on the next fresh row.
+    ///
+    /// The label must fit in `area` without clipping. Currently accepts
+    /// printable ASCII and independent two-column CJK letters. On success
+    /// the rest of the row has the pending background. On failure nothing
+    /// changes and the caller can apply wrapping, ellipsis or other layout.
+    #[must_use]
+    pub fn try_write_label(&mut self, area: Rect, text: &str, style: Style) -> bool {
+        let bounds = self.area();
+        if area.is_empty()
+            || area.x != bounds.x
+            || area.width > bounds.width
+            || area.y >= self.current.bottom()
+        {
+            return false;
+        }
+        let base = match self.background {
+            Background::PendingReset if area.y == bounds.y => Style::default(),
+            Background::PendingRows { first, style } if area.y == first => style,
+            _ => return false,
+        };
+        if !self.buffer.try_replace_label(area, text, base, style) {
+            return false;
+        }
+        if matches!(self.background, Background::PendingReset) {
+            self.buffer.reset_graphics();
+        }
+        self.advance_rows(area.y + 1, base);
+        true
+    }
+
     /// A left-aligned label can initialize the next untouched row in one
     /// pass. The tail still gets the pending background, even outside the label.
     /// Non-ASCII text is painted through the regular grapheme-aware path.

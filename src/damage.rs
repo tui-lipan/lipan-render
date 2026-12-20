@@ -29,6 +29,10 @@ impl Buffer {
                 let last = first + 1 + pairs.rposition(|(x, y)| x != y).map_or(0, |i| i + 1);
                 (bounds.start + first) as u16..(bounds.start + last) as u16
             })
+        } else if let Some(range) = previous.label_damage(self, index) {
+            let start = range.start as u16;
+            changed_columns(&old[range.clone()], &new[range])
+                .map(|r| start + r.start..start + r.end)
         } else {
             changed_around_run(old, new, previous.shared_run(self, index))
         };

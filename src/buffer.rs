@@ -16,17 +16,19 @@ use crate::{Hyperlink, UnderlineStyle};
 /// Single, unambiguous two-column letters. Leave clusters, emoji and
 /// variation selectors to explicit cursor positioning.
 pub fn is_cjk_double_width(symbol: &str) -> bool {
-    symbol.len() == 3
-        && matches!(
-            symbol.chars().next(),
-            Some(
-                'ぁ'..='ゖ'
-                | 'ァ'..='ヺ'
-                | '\u{3400}'..='\u{4dbf}'
-                | '\u{4e00}'..='\u{9fff}'
-                | '가'..='힣',
-            )
-        )
+    symbol.len() == 3 && symbol.chars().next().is_some_and(is_cjk_letter)
+}
+
+#[inline]
+fn is_cjk_letter(ch: char) -> bool {
+    matches!(
+        ch,
+        'ぁ'..='ゖ'
+        | 'ァ'..='ヺ'
+        | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}'
+        | '가'..='힣'
+    )
 }
 
 /// Whether every byte of `text` is printable ASCII, which makes it exactly one cell per byte.
@@ -463,27 +465,54 @@ impl Cell {
     }
 }
 
-/// A run of unlinked, opaque, single-column ASCII cells with the same
-/// attributes. Columns are relative to the grid origin.
+/// Evidence for skipping row work. Coordinates are relative to the grid.
+/// Either a uniform ASCII run or a complete mixed label can be valid.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct AsciiRow {
+struct RowInfo {
     uniform: Range<u16>,
     // A padded label has a second uniform run from column zero up to the
     // blank suffix. Its bytes and both styles are known, so a fresh paint
     // can reuse the prefix as well as the padding.
     padded: bool,
+    // A nonempty label proves that all leads share the first cell's ink,
+    // all continuations are clean and the suffix consists of uniform blanks.
+    // Allocate only on demand. A label uses at most three bytes per two columns.
+    label: String,
+    columns: u16,
 }
 
-impl AsciiRow {
+impl RowInfo {
     fn run(uniform: Range<u16>) -> Self {
         Self {
             uniform,
-            padded: false,
+            ..Self::default()
         }
+    }
+
+    // For equal byte and column lengths, a shared byte prefix and suffix
+    // also occupy the same columns. Round outwards to complete glyphs.
+    // In this alphabet each scalar costs (UTF-8 length + 1) / 2 columns.
+    fn label_change(&self, text: &str, columns: usize) -> Option<(Range<usize>, Range<usize>)> {
+        if text.is_empty() || self.label.len() != text.len() || usize::from(self.columns) != columns
+        {
+            return None;
+        }
+        let bytes = changed_bytes(self.label.as_bytes(), text.as_bytes());
+        if bytes.is_empty() {
+            return Some((0..0, 0..0));
+        }
+        let start = text.floor_char_boundary(bytes.start);
+        let end = text.ceil_char_boundary(bytes.end);
+        let width = |s: &str| (s.len() + s.chars().count()) / 2;
+        Some((
+            start..end,
+            width(&text[..start])..columns - width(&text[end..]),
+        ))
     }
 
     /// After an arbitrary edit only the ordinary run may survive.
     fn edit(&mut self) -> &mut Range<u16> {
+        self.label.clear();
         self.padded = false;
         &mut self.uniform
     }
@@ -495,7 +524,7 @@ impl AsciiRow {
 pub struct Buffer {
     pub(crate) area: Rect,
     content: Vec<Cell>,
-    rows: Vec<AsciiRow>,
+    rows: Vec<RowInfo>,
     // Keep these bytes in sync or invalidate the run before mutating cells.
     // Bytes outside tracked runs are stale and must never be compared.
     ascii: Vec<u8>,
@@ -641,6 +670,23 @@ impl Buffer {
         Some((&self.ascii[range.clone()], &other.ascii[range]))
     }
 
+    pub(crate) fn label_damage(&self, other: &Self, row: usize) -> Option<Range<usize>> {
+        let a = self.rows.get(row)?;
+        if a.label.is_empty() {
+            return None;
+        }
+        let b = other.rows.get(row)?;
+        let width = usize::from(self.area.width);
+        let start = row * width;
+        let last = start + width - 1;
+        if !self.content[start].same_attributes(&other.content[start])
+            || (usize::from(a.columns) < width && self.content[last] != other.content[last])
+        {
+            return None;
+        }
+        Some(a.label_change(&b.label, usize::from(b.columns))?.1)
+    }
+
     /// Matching bytes and one style per run make the intersection either
     /// entirely equal or entirely different. Otherwise compare full cells.
     #[inline]
@@ -667,7 +713,7 @@ impl Buffer {
         if let Some(run) = self
             .rows
             .get_mut(usize::from(y - self.area.y))
-            .map(AsciiRow::edit)
+            .map(RowInfo::edit)
         {
             let left = x - self.area.x;
             if left < run.end && left + width > run.start {
@@ -680,7 +726,7 @@ impl Buffer {
     /// mutation clears the runs, so restart tracking after such a paint.
     pub(crate) fn track_uniform_rows(&mut self) {
         self.rows
-            .resize(usize::from(self.area.height), AsciiRow::default());
+            .resize(usize::from(self.area.height), RowInfo::default());
         self.ascii.resize(self.content.len(), b' ');
     }
 
@@ -717,7 +763,7 @@ impl Buffer {
     pub fn reset(&mut self) {
         self.reset_graphics();
         if !self.rows.is_empty() {
-            self.rows.fill(AsciiRow::run(0..self.area.width));
+            self.rows.fill(RowInfo::run(0..self.area.width));
             self.ascii.fill(b' ');
         }
         self.content.fill_with(Cell::default);
@@ -757,7 +803,7 @@ impl Buffer {
 
     fn fill_remaining(&mut self, first: u16, interior: Rect, blank: impl Fn() -> Cell) {
         if let Some(tail) = self.rows.get_mut(usize::from(first - self.area.y)..) {
-            tail.fill(AsciiRow::default());
+            tail.fill(RowInfo::default());
         }
         let mut start = self.index_of(self.area.x, first);
         for y in first.max(interior.y)..interior.bottom() {
@@ -783,7 +829,7 @@ impl Buffer {
         );
         self.rows.resize(
             usize::from(self.area.height),
-            AsciiRow::run(0..self.area.width),
+            RowInfo::run(0..self.area.width),
         );
         self.ascii.clear();
         self.ascii.resize(self.content.len(), b' ');
@@ -818,6 +864,7 @@ impl Buffer {
     }
 
     /// Erase the entire old glyph when either edge of a write lands inside it.
+    #[inline]
     fn clear_crossing(&mut self, x: u16, y: u16) {
         let offset = self[(x, y)].offset();
         if offset == 0 {
@@ -845,13 +892,17 @@ impl Buffer {
         if x + width < self.area.right() {
             self.clear_crossing(x + width, y);
         }
-        self[(x, y)]
-            .set_symbol_width(symbol, width)
-            .set_style(style);
-        for offset in 1..width {
-            let cell = &mut self[(x + offset, y)];
-            cell.reset();
-            cell.occupancy = Occupancy::Continuation(offset);
+        // A wide grapheme is one edit. Invalidate once and initialize the
+        // contiguous cells without looking up row metadata for every column.
+        self.invalidate_columns(x, y, width);
+        let start = self.index_of(x, y);
+        let cells = &mut self.content[start..start + usize::from(width)];
+        cells[0].set_symbol_width(symbol, width).set_style(style);
+        for (i, cell) in cells[1..].iter_mut().enumerate() {
+            *cell = Cell {
+                occupancy: Occupancy::Continuation(i as u16 + 1),
+                ..Cell::EMPTY
+            };
         }
     }
 
@@ -906,7 +957,7 @@ impl Buffer {
             && let Some(run) = self
                 .rows
                 .get_mut(usize::from(y - self.area.y))
-                .map(AsciiRow::edit)
+                .map(RowInfo::edit)
             && left - self.area.x >= run.start
             && right - self.area.x <= run.end
         {
@@ -1125,7 +1176,10 @@ impl Buffer {
             let row = &mut self.content[begin..begin + usize::from(self.area.width)];
             let mut x = 0;
             let tracked = self.rows.get_mut(usize::from(y - self.area.y));
-            if tracked.as_ref().is_some_and(|row| row.padded) {
+            if tracked
+                .as_ref()
+                .is_some_and(|row| row.padded || !row.label.is_empty())
+            {
                 continue;
             }
             let mut run = tracked.map(|row| &mut row.uniform);
@@ -1365,6 +1419,79 @@ impl Buffer {
         self.clear_output(rect.x, y, usize::from(rect.width));
     }
 
+    // A fresh row has no surviving glyphs at either edge. Validate the
+    // entire label before touching storage, including the character after
+    // the last visible base (which could extend its grapheme).
+    pub(crate) fn try_replace_label(
+        &mut self,
+        area: Rect,
+        text: &str,
+        base: Style,
+        ink: Style,
+    ) -> bool {
+        let row = usize::from(area.y - self.area.y);
+        let width = usize::from(self.area.width);
+        let start = row * width;
+        let style = base.patch(ink);
+        let old = self.rows.get(row).filter(|old| {
+            if old.label.is_empty() || old.columns > area.width {
+                return false;
+            }
+            let mut first = Cell::styled_ascii(b' ', style);
+            first.occupancy = self.content[start].occupancy;
+            self.content[start].same_attributes(&first)
+                && (usize::from(old.columns) == width
+                    || self.content[start + width - 1]
+                        .same_attributes(&Cell::styled_ascii(b' ', base)))
+        });
+        if old.is_some_and(|old| old.label == text) {
+            self.clear_output(area.x, area.y, width);
+            return true;
+        }
+        let mut available = usize::from(area.width);
+        for ch in text.chars() {
+            match ch {
+                ' '..='~' if available > 0 => available -= 1,
+                _ if available >= 2 && is_cjk_letter(ch) => available -= 2,
+                _ => return false,
+            }
+        }
+        let columns = usize::from(area.width) - available;
+        let change = old.and_then(|old| old.label_change(text, columns));
+        self.clear_output(area.x, area.y, width);
+        if let Some(info) = self.rows.get_mut(row) {
+            *info.edit() = 0..0;
+            info.label.push_str(text);
+            info.columns = columns as u16;
+        }
+        let cells = &mut self.content[start..start + width];
+        let (mut bytes, mut label) = if let Some((bytes, range)) = change {
+            (&text.as_bytes()[bytes], &mut cells[range])
+        } else {
+            let (label, tail) = cells.split_at_mut(columns);
+            tail.fill_with(|| Cell::styled_ascii(b' ', base));
+            (text.as_bytes(), label)
+        };
+        label.fill_with(|| Cell::styled_ascii(b' ', style));
+        while let Some((&first, rest)) = bytes.split_first() {
+            if first.is_ascii() {
+                label[0].glyph = Glyph::Ascii(first);
+                label = &mut label[1..];
+                bytes = rest;
+            } else {
+                label[0].glyph = Glyph::Cjk([first, rest[0], rest[1]]);
+                label[0].occupancy = Occupancy::Lead(2);
+                label[1] = Cell {
+                    occupancy: Occupancy::Continuation(1),
+                    ..Cell::EMPTY
+                };
+                label = &mut label[2..];
+                bytes = &rest[2..];
+            }
+        }
+        true
+    }
+
     /// Reuse a blank suffix and any matching label on a recycled row.
     pub(crate) fn reuse_ascii_row(&mut self, y: u16, text: &str, base: Style, ink: Style) -> bool {
         let row = usize::from(y - self.area.y);
@@ -1470,7 +1597,7 @@ impl Buffer {
         let mut tracked = self
             .rows
             .get_mut(usize::from(area.y - self.area.y))
-            .map(AsciiRow::edit);
+            .map(RowInfo::edit);
         let mut extend_with_padding = false;
         let mut x = area.x - self.area.x;
         let row = start - usize::from(x);
@@ -1526,7 +1653,7 @@ impl Buffer {
             if let Some(run) = self
                 .rows
                 .get_mut(usize::from(y - self.area.y))
-                .map(AsciiRow::edit)
+                .map(RowInfo::edit)
             {
                 let left = rect.x - self.area.x;
                 let right = left + rect.width;

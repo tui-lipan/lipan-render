@@ -118,3 +118,54 @@ fn writing_past_right_edge_cannot_alias_the_next_row() {
     let mut buf = Buffer::empty(Rect::new(0, 0, 3, 2));
     buf[(3, 0)].set_char('Z');
 }
+
+#[test]
+fn rejected_labels_leave_the_row_available_for_layout() {
+    let area = Rect::new(4, 3, 10, 2);
+    let mut grid = Buffer::empty(area);
+    let mut frame = Frame::fresh(&mut grid);
+    let ink = Style::new().fg(Color::Green);
+    for text in [
+        "a界\u{301}",
+        "aか\u{3099}",
+        "각\u{11a8}",
+        "a界\u{fe0f}",
+        "a👩‍💻",
+        "a\t",
+        "a\nb",
+        "a界界界界界",
+    ] {
+        assert!(!frame.try_write_label(area, text, ink));
+    }
+    assert!(frame.try_write_label(area, "界xyz", ink));
+    assert!(!frame.try_write_label(area, "stale", ink));
+    let mut reference = Buffer::empty(area);
+    reference.set_string(4, 3, "界xyz", ink);
+    assert_eq!(frame.buffer_mut(), &reference);
+
+    let mut next = Frame::fresh(&mut grid);
+    assert!(!next.try_write_label(Rect::new(4, 3, 4, 1), "界xyz", ink));
+    assert_eq!(next.buffer_mut(), &Buffer::empty(area));
+}
+
+#[test]
+fn sparse_edits_across_utf8_boundaries_match_full_paints() {
+    let area = Rect::new(7, 2, 96, 1);
+    let mut grid = Buffer::empty(area);
+    let ink = Style::new().fg(Color::Green);
+    for i in 0..65 {
+        for middle in ["界Aか", "畑Bき", "A京海", "語海C"] {
+            let text = format!("{}{middle}{}", "a".repeat(i), "京".repeat(12));
+            let previous = grid.clone();
+            let mut frame = Frame::fresh(&mut grid);
+            assert!(frame.try_write_label(area, &text, ink));
+            let mut expected = Buffer::empty(area);
+            expected.set_string(7, 2, &text, ink);
+            assert_eq!(frame.buffer_mut().as_slice(), expected.as_slice());
+            assert_eq!(
+                grid.row_damage(&previous, 2),
+                expected.row_damage(&previous, 2)
+            );
+        }
+    }
+}
