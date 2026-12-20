@@ -1,6 +1,8 @@
 # Renderer and application qualification
 
-The [protocol](METHOD.md) includes the standalone bench command and scope
+The [mixed-width follow-up](mixed/) includes a reproducible termbox2 comparison on four processors.
+
+For the original study, the [protocol](METHOD.md) includes the standalone bench command and scope
 of the comparison. Run `python3 analyze.py` to recalculate the tables from
 the process-level data here. Timings are local Linux measurements.
 

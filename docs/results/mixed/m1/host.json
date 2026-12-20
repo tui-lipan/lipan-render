@@ -1,0 +1,19 @@
+{
+  "termbox2": "0e801fd9808a94dbded47ddf86bea4f93049d64d",
+  "cc": "Apple clang version 17.0.0 (clang-1700.0.13.5)\nTarget: arm64-apple-darwin24.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin",
+  "term": "xterm-256color",
+  "os": "Darwin",
+  "kernel": "24.6.0",
+  "arch": "arm64",
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)\nbinary: rustc\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\ncommit-date: 2026-05-25\nhost: aarch64-apple-darwin\nrelease: 1.96.0\nLLVM version: 22.1.2",
+  "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+  "rustflags": "",
+  "processor": "machdep.cpu.brand_string: Apple M1 (Virtual)\nhw.model: VirtualMac2,1\nhw.ncpu: 3",
+  "output": "system temp",
+  "revisions": {
+    "base": "20fd1e12fbe4f7341b141dde2cfd66218a64d1bf",
+    "candidate": "56f2c8426246cd1f315fd723b6770a58b84a26ec"
+  },
+  "blocks": 12,
+  "driver_sha256": "f9388e8dbb94731d056f99a8ff6b8f739951f9cda0cc7fa2672149cf6feafeb9"
+}
