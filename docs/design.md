@@ -61,3 +61,11 @@ marker after leaving Neovim, and the session scrollback test. A desktop
 capture under Sway with software rendering matched the pre-extraction
 image byte for byte. This checks a specific interaction and image.
 It does not measure GPU latency.
+
+## Underline support
+
+Standalone ANSI output preserves underline shapes. A host that emits a
+single line for every underline can select `Changes::<false>::in_area`
+and `Cell::same_output_for::<false>` starting with 0.1.1. This keeps
+shape-only changes out of that host's output. Logical row damage still
+includes the shape, so captures and graphical hosts retain the decoration.

@@ -16,26 +16,15 @@ pub fn changes<'a>(previous: Option<&'a Buffer>, next: &'a Buffer) -> Changes<'a
 
 /// Scan the intersection with a caller-supplied, glyph-aligned region.
 pub fn changes_in<'a>(previous: Option<&'a Buffer>, next: &'a Buffer, area: Rect) -> Changes<'a> {
-    let area = area.intersection(next.area());
-    let previous = previous.filter(|buf| buf.area().intersection(area) == area);
-
-    Changes {
-        graphics: true,
-        previous,
-        next,
-        area,
-        y: area.y,
-        column: 0,
-        cells: &[],
-        old: None,
-        before: &[],
-        after: &[],
-    }
+    Changes::in_area(previous, next, area)
 }
 
 /// Resolve the two strides and the graphics instructions once per row.
 /// Keep row setup out of the encoder loop, which consumes one change at a time.
-pub struct Changes<'a> {
+///
+/// By default, changes to underline shape are visible. A presenter that
+/// draws only single underlines can use [`Changes::<false>::in_area`].
+pub struct Changes<'a, const UNDERLINE_SHAPES: bool = true> {
     pub(crate) graphics: bool,
     previous: Option<&'a Buffer>,
     next: &'a Buffer,
@@ -48,7 +37,28 @@ pub struct Changes<'a> {
     after: &'a [Output],
 }
 
-impl<'a> Changes<'a> {
+impl<'a, const SHAPES: bool> Changes<'a, SHAPES> {
+    /// Compare a glyph-aligned region using the presenter's underline support.
+    /// This affects only output equality. Logical damage, underline presence
+    /// and terminal underline color are always preserved.
+    pub fn in_area(previous: Option<&'a Buffer>, next: &'a Buffer, area: Rect) -> Self {
+        let area = area.intersection(next.area());
+        let previous = previous.filter(|buf| buf.area().intersection(area) == area);
+
+        Self {
+            graphics: true,
+            previous,
+            next,
+            area,
+            y: area.y,
+            column: 0,
+            cells: &[],
+            old: None,
+            before: &[],
+            after: &[],
+        }
+    }
+
     /// An absent old row means every cell must be sent. Only consume
     /// cached bytes if no graphics instructions override individual cells.
     #[inline]
@@ -106,8 +116,8 @@ impl<'a> Changes<'a> {
             let range = if let Some(previous) = self.previous
                 && previous.area() == self.next.area()
                 && self.area.width == self.next.area().width
-                && let Some(changes) =
-                    previous.ascii_damage(self.next, usize::from(self.y - self.next.area().y))
+                && let Some(changes) = previous
+                    .ascii_damage_for::<SHAPES>(self.next, usize::from(self.y - self.next.area().y))
             {
                 match changes {
                     AsciiDamage::All => {
@@ -120,10 +130,10 @@ impl<'a> Changes<'a> {
                 0..self.cells.len()
             };
             let end = range.end;
-            self.column =
-                range.start + unchanged(old[range.clone()].iter().zip(&self.cells[range]));
+            self.column = range.start
+                + unchanged::<SHAPES>(old[range.clone()].iter().zip(&self.cells[range]));
             if self.column < end {
-                let end = last_change(&old[..end], &self.cells[..end], self.column);
+                let end = last_change::<SHAPES>(&old[..end], &self.cells[..end], self.column);
                 self.cells = &self.cells[..end];
             } else {
                 self.column = self.cells.len();
@@ -133,12 +143,16 @@ impl<'a> Changes<'a> {
     }
 }
 
-fn unchanged<'a>(mut cells: impl Iterator<Item = (&'a Cell, &'a Cell)>) -> usize {
+fn unchanged<'a, const SHAPES: bool>(
+    mut cells: impl Iterator<Item = (&'a Cell, &'a Cell)>,
+) -> usize {
     let mut count = 0;
     while let Some((old, new)) = cells.next() {
         if !old.same_plain_output(new) {
-            if old.same_output(new) {
-                count += 1 + cells.take_while(|(a, b)| a.same_output(b)).count();
+            if old.same_output_for::<SHAPES>(new) {
+                count += 1 + cells
+                    .take_while(|(a, b)| a.same_output_for::<SHAPES>(b))
+                    .count();
             }
             break;
         }
@@ -148,13 +162,13 @@ fn unchanged<'a>(mut cells: impl Iterator<Item = (&'a Cell, &'a Cell)>) -> usize
 }
 
 #[inline(never)]
-fn last_change(old: &[Cell], new: &[Cell], first: usize) -> usize {
+fn last_change<const SHAPES: bool>(old: &[Cell], new: &[Cell], first: usize) -> usize {
     let tail = first + 1;
     let suffix = old[tail..].iter().zip(&new[tail..]);
-    new.len() - unchanged(suffix.rev())
+    new.len() - unchanged::<SHAPES>(suffix.rev())
 }
 
-impl<'a> Iterator for Changes<'a> {
+impl<'a, const SHAPES: bool> Iterator for Changes<'a, SHAPES> {
     type Item = (u16, u16, &'a Cell);
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
@@ -167,13 +181,15 @@ impl<'a> Iterator for Changes<'a> {
             let cell = &self.cells[i];
             let x = self.area.x + i as u16;
             if !self.before.is_empty() || !self.after.is_empty() {
-                if let Some(cell) = graphic_change(self.old, cell, self.before, self.after, i) {
+                if let Some(cell) =
+                    graphic_change::<SHAPES>(self.old, cell, self.before, self.after, i)
+                {
                     return Some((x, self.y, cell));
                 }
             } else if cell.width() != 0 {
                 if let Some(prior) = self.old
                     && prior[i].ascii() == cell.ascii()
-                    && prior[i].same_output(cell)
+                    && prior[i].same_output_for::<SHAPES>(cell)
                 {
                     continue;
                 }
@@ -184,7 +200,7 @@ impl<'a> Iterator for Changes<'a> {
 }
 
 #[inline(never)]
-fn graphic_change<'a>(
+fn graphic_change<'a, const SHAPES: bool>(
     previous: Option<&[Cell]>,
     next: &'a Cell,
     before: &[Output],
@@ -209,7 +225,7 @@ fn graphic_change<'a>(
             Some(Output::Command(cell)) => cell.as_ref(),
             _ => &old[column],
         };
-        if prior.same_output(cell) {
+        if prior.same_output_for::<SHAPES>(cell) {
             return None;
         }
     }
@@ -242,7 +258,10 @@ pub fn draw_cells<'a>(
 
 /// Emit changed cells, using tracked ASCII rows directly when possible.
 /// Returns whether any cells were drawn.
-pub fn draw_changes(sink: &mut impl Presenter, changes: Changes<'_>) -> io::Result<bool> {
+pub fn draw_changes<const SHAPES: bool>(
+    sink: &mut impl Presenter,
+    changes: Changes<'_, SHAPES>,
+) -> io::Result<bool> {
     draw_runs(sink, changes, Changes::take_ascii_row)
 }
 

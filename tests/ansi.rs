@@ -140,3 +140,32 @@ fn rgb_prefix_reserves_the_terminator_for_three_digit_components() {
     );
     assert_eq!(&bytes, b"\x1b[38;2;255;255;255m");
 }
+
+#[test]
+fn single_underline_presenter_skips_only_the_shape_change() {
+    use lipan_render::output::{Changes, changes};
+
+    let area = Rect::new(0, 0, 5, 1);
+    let mut old = Buffer::empty(area);
+    old.set_string(
+        0,
+        0,
+        "a界bc",
+        Style::new().add_modifier(Modifier::UNDERLINED),
+    );
+    let mut next = old.clone();
+    for cell in next.as_mut_slice() {
+        cell.underline = UnderlineStyle::Curly;
+    }
+    assert_eq!(next.row_damage(&old, 0), Some(0..5));
+    assert_eq!(changes(Some(&old), &next).count(), 4);
+    let columns = |grid: &Buffer| {
+        Changes::<false>::in_area(Some(&old), grid, area)
+            .map(|(x, _, _)| x)
+            .collect::<Vec<_>>()
+    };
+    assert!(columns(&next).is_empty());
+    next[(1, 0)].underline_color = Color::Blue;
+    next[(4, 0)].modifier.remove(Modifier::UNDERLINED);
+    assert_eq!(columns(&next), [1, 4]);
+}

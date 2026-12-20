@@ -439,16 +439,25 @@ impl Cell {
     // Reset stays Reset even when the pane owns the underline color.
     #[inline(always)]
     pub fn same_output(&self, other: &Self) -> bool {
+        self.same_output_for::<true>(other)
+    }
+
+    /// Compare output for a presenter that can distinguish underline shapes
+    /// (`true`) or maps every underline to a single line (`false`).
+    #[inline(always)]
+    pub fn same_output_for<const SHAPES: bool>(&self, other: &Self) -> bool {
         let same_glyph = match (&self.glyph, &other.glyph) {
             (Glyph::Ascii(a), Glyph::Ascii(b)) => a == b,
             _ => self.glyph == other.glyph,
         };
-        same_glyph && self.same_output_style(other)
+        same_glyph && self.same_output_style::<SHAPES>(other)
     }
     #[inline]
-    fn same_output_style(&self, other: &Self) -> bool {
+    fn same_output_style<const SHAPES: bool>(&self, other: &Self) -> bool {
         self.same_paint_attributes(other)
-            && (!self.modifier.contains(Modifier::UNDERLINED) || self.underline == other.underline)
+            && (!SHAPES
+                || !self.modifier.contains(Modifier::UNDERLINED)
+                || self.underline == other.underline)
             && ((self.underline_color == Color::Reset && other.underline_color == Color::Reset)
                 || self.terminal_underline_color() == other.terminal_underline_color())
     }
@@ -545,6 +554,15 @@ impl Buffer {
     /// Only skip inspecting prefix cells when both rows have tracked labels.
     #[inline(always)]
     pub fn ascii_damage(&self, other: &Self, row: usize) -> Option<AsciiDamage> {
+        self.ascii_damage_for::<true>(other, row)
+    }
+
+    #[inline(always)]
+    pub(crate) fn ascii_damage_for<const SHAPES: bool>(
+        &self,
+        other: &Self,
+        row: usize,
+    ) -> Option<AsciiDamage> {
         if self.area != other.area {
             return None;
         }
@@ -558,13 +576,13 @@ impl Buffer {
         let start = usize::from(a.start.max(b.start));
         let base = row * usize::from(self.area.width);
         let pos = base + start;
-        if !self.content[pos].same_output_style(&other.content[pos]) {
+        if !self.content[pos].same_output_style::<SHAPES>(&other.content[pos]) {
             return (start == 0).then_some(AsciiDamage::All);
         }
         if old_row.padded && new_row.padded && a.start == b.start {
             let prefix = base..pos;
             return Some(AsciiDamage::Inspect(
-                if self.content[base].same_output_style(&other.content[base]) {
+                if self.content[base].same_output_style::<SHAPES>(&other.content[base]) {
                     changed_bytes(&self.ascii[prefix.clone()], &other.ascii[prefix])
                 } else {
                     0..start
