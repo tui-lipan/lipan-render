@@ -8,26 +8,28 @@ use super::layout::Alignment;
 use super::style::Style;
 
 #[derive(Clone, Debug)]
-pub(crate) struct Span<'a> {
+pub struct Span<'a> {
     pub content: Cow<'a, str>,
     pub style: Style,
 }
 
 impl<'a> Span<'a> {
-    pub(crate) fn styled(content: impl Into<Cow<'a, str>>, style: Style) -> Self {
+    #[inline]
+    pub fn styled(content: impl Into<Cow<'a, str>>, style: Style) -> Self {
         Self {
             content: content.into(),
             style,
         }
     }
 
-    pub(crate) fn raw(content: impl Into<Cow<'a, str>>) -> Self {
+    #[inline]
+    pub fn raw(content: impl Into<Cow<'a, str>>) -> Self {
         Self::styled(content, Style::default())
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Line<'a> {
+pub struct Line<'a> {
     pub spans: Vec<Span<'a>>,
     pub style: Style,
     pub alignment: Option<Alignment>,
@@ -55,19 +57,21 @@ impl<'a> From<&'a str> for Line<'a> {
 }
 
 impl Line<'_> {
-    pub(crate) fn alignment(mut self, alignment: Alignment) -> Self {
+    #[inline]
+    pub fn alignment(mut self, alignment: Alignment) -> Self {
         self.alignment = Some(alignment);
         self
     }
 
-    pub(crate) fn width(&self) -> usize {
+    #[inline]
+    pub fn width(&self) -> usize {
         self.spans.iter().map(|s| s.content.width()).sum()
     }
 }
 
 /// Most labels already own their spans. Avoid allocating a second vector
 /// just to draw a single row.
-pub(crate) enum Text<'a> {
+pub enum Text<'a> {
     One(Line<'a>),
     Many(Vec<Line<'a>>),
 }

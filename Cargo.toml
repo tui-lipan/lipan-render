@@ -1,0 +1,26 @@
+[package]
+name = "lipan-render"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MPL-2.0"
+description = "Unicode terminal cell grids, incremental painting, damage tracking and ANSI output"
+repository = "https://github.com/tui-lipan/lipan-render"
+include = ["/src/**", "/tests/**", "/examples/**", "/README.md", "/NOTICE.md", "/LICENSE"]
+keywords = ["terminal", "tui", "ansi", "unicode", "rendering"]
+categories = ["command-line-interface", "rendering"]
+
+[features]
+graphics = []
+
+[dependencies]
+unicode-width = "0.2.3"
+unicode-segmentation = "1.10"
+bitflags = "2"
+
+[dev-dependencies]
+lipan-vt = "=0.2.0"
+
+[[example]]
+name = "replay"
+test = true
