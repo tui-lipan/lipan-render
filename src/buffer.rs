@@ -437,7 +437,7 @@ impl Cell {
     }
 
     // Reset stays Reset even when the pane owns the underline color.
-    #[inline]
+    #[inline(always)]
     pub fn same_output(&self, other: &Self) -> bool {
         let same_glyph = match (&self.glyph, &other.glyph) {
             (Glyph::Ascii(a), Glyph::Ascii(b)) => a == b,
@@ -543,6 +543,7 @@ impl Buffer {
 
     /// Compare the styles and exact bytes of the uniform ASCII suffix.
     /// Only skip inspecting prefix cells when both rows have tracked labels.
+    #[inline(always)]
     pub fn ascii_damage(&self, other: &Self, row: usize) -> Option<AsciiDamage> {
         if self.area != other.area {
             return None;
@@ -878,11 +879,6 @@ impl Buffer {
             return;
         }
 
-        // A contiguous overwrite only splits old glyphs at its two edges.
-        self.clear_crossing(left, y);
-        if right < self.area.right() {
-            self.clear_crossing(right, y);
-        }
         let start = self.index_of(left, y);
         let visible = &bytes[usize::from(left - x)..];
         // An unstyled write replaces only the glyph in an existing run.
@@ -900,14 +896,27 @@ impl Buffer {
             let changed = changed_bytes(old, visible);
             if !changed.is_empty() {
                 old[changed.clone()].copy_from_slice(&visible[changed.clone()]);
-                for (cell, &byte) in self.content[start + changed.start..start + changed.end]
-                    .iter_mut()
-                    .zip(&visible[changed])
-                {
+                // Fixed groups let the compiler unroll dense glyph writes.
+                // Keep the short tail for sparse edits and arbitrary widths.
+                let (cells, tail) =
+                    self.content[start + changed.start..start + changed.end].as_chunks_mut::<8>();
+                let (bytes, rest) = visible[changed].as_chunks::<8>();
+                for (group, data) in cells.iter_mut().zip(bytes) {
+                    for i in 0..8 {
+                        group[i].glyph = Glyph::Ascii(data[i]);
+                    }
+                }
+                for (cell, &byte) in tail.iter_mut().zip(rest) {
                     cell.glyph = Glyph::Ascii(byte);
                 }
             }
             return;
+        }
+        // A tracked ASCII run contains no wide glyphs. Only other runs
+        // can split a glyph at either edge of a contiguous overwrite.
+        self.clear_crossing(left, y);
+        if right < self.area.right() {
+            self.clear_crossing(right, y);
         }
         self.invalidate_columns(left, y, visible.len() as u16);
         let cells = &mut self.content[start..start + visible.len()];
