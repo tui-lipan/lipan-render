@@ -1,6 +1,6 @@
 # Grid rendering and application measurements
 
-Both trials ran on 20 December 2026 in Poland. The grid driver paints prepared runs,
+All trials ran on 20 December 2026 in Poland. The grid driver paints prepared runs,
 detects changes and flushes ANSI to a memory file. The application driver
 times a key through event handling, layout, rendering and PTY output.
 
@@ -9,7 +9,7 @@ boost enabled, Rust 1.96.1, and release defaults. The pre-extraction reference w
 tui-lipan 1ee3f1db. Initially we tested cb3546f0 with lipan-render d95c60c.
 The confirmation used 0c50c475 with lipan-render 2a73398. Each standalone
 driver used its corresponding renderer commit. Grid workers ran on logical CPU 3,
-their driver on CPU 0. Application processes ran concurrently on CPU 2,
+their driver on CPU 0. In the initial and confirmation trials, applications ran concurrently on CPU 2,
 their driver on CPU 1. Other desktop activity and SMT siblings were not
 isolated. These figures characterize one machine and these adapters.
 
@@ -82,6 +82,15 @@ We included the same reference plus termbox2 and libvaxis because one
 or the other was the fastest peer in each case on the first run. The
 [trace digests](confirmation/replay.csv) retain earlier validation of
 identical binaries. Each new executable underwent fresh replay checks.
+
+For the [0.1.1 run](patch/grids.csv) we used tui-lipan d7998409 with
+lipan-render 844b55b. We repeated the initial 14-position rotation and all
+11 external peers on the same cores, without concurrent application runs.
+The [verification results](patch/replay.csv) include fresh replay of rebuilt
+executables and the prior replay records for identical external drivers and
+the reference. Timed length checks covered all 907,872 updates. None of the
+16 workloads tests underline changes. See the [ANSI tests](../../tests/ansi.rs)
+for explicit coverage of the output policy.
 
 ## Application protocol
 

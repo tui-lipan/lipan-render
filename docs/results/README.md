@@ -4,11 +4,28 @@ The [protocol](METHOD.md) includes the standalone bench command and scope
 of the comparison. Run `python3 analyze.py` to recalculate the tables from
 the process-level data here. Timings are local Linux measurements.
 
-## Final grid measurements, 20 December 2026
+## 0.1.1 grid qualification, 20 December 2026
+
+Both the standalone renderer and the integrated framework beat the fastest
+supported external peer in all 16 cases. We repeated the complete comparison
+with 11 peers after making underline-shape comparisons depend on presenter
+support. See the [3,038 process measurements](patch/grids.csv) and
+[217 replay records](patch/replay.csv). Each integrated case matched the
+original framework output byte for byte. Standalone output matched the
+prior confirmation in all 16 cases.
+
+At 200 × 60, a complete dense ASCII update took 6.39 µs standalone, 6.44 µs
+integrated and 41.52 µs with termbox2. Compared with the pre-extraction
+framework, median paired integrated time improved in 15 cases. The sparse
+update cost 1.5% more, about 50 ns. The grid suite does not measure underline
+changes. Dedicated tests cover that behavior. The application results below
+are from 0.1.0.
+
+## 0.1.0 grid confirmation, 20 December 2026
 
 At 200 × 60, both the standalone and integrated renderer led the two fastest
 external peers from the first trial. They also led at 80 × 24 and 400 × 120.
-The final trial repeated termbox2 and libvaxis. Only the initial trial
+This confirmation repeated termbox2 and libvaxis. The initial 0.1.0 trial
 compared with all 11 peers.
 
 Median µs per complete repaint through ANSI flush on Linux, Ryzen 7 9700X.
@@ -27,8 +44,8 @@ for all sizes, bytes and individual timings.
 | RGB | 285.957 | 278.828 | 253.360 | libvaxis 301.877 |
 
 Median paired update time decreased for the integrated path in 15 of 16
-cases. At 80 × 24, CJK took 0.5% longer. The final framework again matched
-all 16 original ANSI digests. Both rounds together verified 1,369,648
+cases. At 80 × 24, CJK took 0.5% longer. The framework again matched
+all 16 original ANSI digests. Both 0.1.0 rounds together verified 1,369,648
 timed update lengths. Speed and output volume are separate observations.
 For one cell the standalone writer sent 18 bytes including a style reset.
 The framework emitted 14 and termbox2 sent 10.

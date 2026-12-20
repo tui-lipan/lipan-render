@@ -23,8 +23,8 @@ def change(after, before):
     return median(100 * (y / x - 1) for x, y in zip(before, after, strict=True))
 
 
-def grids(confirmation=False):
-    prefix = "confirmation/" if confirmation else ""
+def grids(prefix=""):
+    confirmation = prefix == "confirmation/"
     verified = {(r["case"], r["engine"]): r for r in read(prefix + "replay.csv")}
     trials = defaultdict(lambda: defaultdict(list))
     for row in read(prefix + "grids.csv"):
@@ -78,10 +78,12 @@ def applications(prefix="", positions=(11, 1)):
 if __name__ == "__main__":
     for final in (False, True):
         print("Confirmation" if final else "Initial comparison")
-        grids(final)
+        grids("confirmation/" if final else "")
         if final:
             applications("confirmation/", (4, 2))
         else:
             applications()
     print("Extended application comparison")
     applications("extended/", (4, 3))
+    print("0.1.1 grid comparison")
+    grids("patch/")
