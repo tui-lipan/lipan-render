@@ -24,3 +24,7 @@ lipan-vt = "=0.2.0"
 [[example]]
 name = "replay"
 test = true
+
+[[bench]]
+name = "grid"
+harness = false
