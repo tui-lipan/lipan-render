@@ -22,3 +22,11 @@ to save forward and reverse streams for verification.
 Use `cargo bench --locked --bench grid -- --labels` for six additional
 160×50 frame workloads. The [processor comparison](../docs/processors.md)
 runs both suites against 0.1.1 and checks all three ANSI streams per case.
+
+## Sparse emoji edits
+
+Run `cargo bench --locked --bench emoji` for CSV samples of segmentation,
+painting prepared runs, normal painting and ANSI output into memory.
+The benchmark checks every timed paint against a fresh grid and replays
+the initial and differential output through lipan-vt with clustering
+enabled. See the [trace, timing boundaries and results](../docs/results/emoji/).
