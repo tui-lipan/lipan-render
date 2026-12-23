@@ -7,7 +7,7 @@ emulator. It requires Rust 1.96 or later.
 
 ```toml
 [dependencies]
-lipan-render = "0.1.2"
+lipan-render = "0.1.3"
 ```
 
 ## Draw a frame
@@ -76,8 +76,8 @@ mark above takes the general Unicode path. A declined write leaves the row
 available for your own clipping or wrapping policy. For known printable
 ASCII, `write_ascii` remains the direct path.
 
-If clipping is the desired policy, the development version also offers
-`frame.write_label_clipped(area, label, ink)`. It clips at whole graphemes
+For clipping, use `frame.write_label_clipped(area, label, ink)` in place
+of the conditional above. It clips at whole graphemes
 and can reuse complete Unicode labels on recycled rows. See the
 [paint times and memory costs](https://github.com/tui-lipan/lipan-render/blob/main/docs/results/emoji/reuse.md).
 
