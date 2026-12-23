@@ -159,6 +159,43 @@ impl<'a> Frame<'a> {
     /// changes and the caller can apply wrapping, ellipsis or other layout.
     #[must_use]
     pub fn try_write_label(&mut self, area: Rect, text: &str, style: Style) -> bool {
+        self.write_fresh_label::<false>(area, text, style)
+    }
+
+    /// Paint one line at the top left of `area`, clipping at whole graphemes.
+    /// Empty areas do nothing. On an untouched fresh row, the remaining cells
+    /// get the pending background. On a seeded row, [Buffer::set_stringn]
+    /// preserves surrounding content except for glyphs crossing the write.
+    ///
+    /// For the next untouched row starting at the grid's left edge, a complete
+    /// label can reuse its measured glyphs across paints. Use [Self::try_write_label]
+    /// instead if the caller needs to choose a layout when the label does not fit.
+    ///
+    /// ```
+    /// use lipan_render::{Buffer, Frame, Rect, Style};
+    ///
+    /// let mut grid = Buffer::empty(Rect::new(0, 0, 8, 1));
+    /// for width in [3, 3, 2] {
+    ///     let mut frame = Frame::fresh(&mut grid);
+    ///     frame.write_label_clipped(Rect::new(0, 0, width, 1), "a👩‍💻", Style::new());
+    ///     let row = frame.buffer_mut();
+    ///     assert_eq!(row[(1, 0)].symbol(), if width == 3 { "👩‍💻" } else { " " });
+    /// }
+    /// ```
+    pub fn write_label_clipped(&mut self, area: Rect, text: &str, style: Style) {
+        if area.is_empty() || self.write_fresh_label::<true>(area, text, style) {
+            return;
+        }
+        self.buffer_for_rows(Rect::new(area.x, area.y, area.width, 1))
+            .set_stringn(area.x, area.y, text, area.width.into(), style);
+    }
+
+    fn write_fresh_label<const CLIP: bool>(
+        &mut self,
+        area: Rect,
+        text: &str,
+        style: Style,
+    ) -> bool {
         let bounds = self.area();
         if area.is_empty()
             || area.x != bounds.x
@@ -172,7 +209,10 @@ impl<'a> Frame<'a> {
             Background::PendingRows { first, style } if area.y == first => style,
             _ => return false,
         };
-        if !self.buffer.try_replace_label(area, text, base, style) {
+        if !self
+            .buffer
+            .try_replace_label::<CLIP>(area, text, base, style)
+        {
             return false;
         }
         if matches!(self.background, Background::PendingReset) {

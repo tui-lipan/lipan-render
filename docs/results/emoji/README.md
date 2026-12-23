@@ -46,10 +46,10 @@ with DEC mode 2027 enabled. The grid and emulator agreed with the input
 on every glyph, combining scalar, lead width and continuation. Unchanged
 output was empty.
 
-A promising next experiment would skip processing identical whole rows
-before segmentation, while preserving the general fallback for changed
-text. This trace measures a full repaint and cannot predict savings for
-a host that already skips unchanged rows.
+The [follow-up experiment](reuse.md) measures reuse of identical whole rows
+with two rotating buffers. The current driver uses `write_label_clipped`
+when available. To reproduce the original study, run the commands below
+at [df329f1](https://github.com/tui-lipan/lipan-render/tree/df329f1).
 
 ## Reproduce
 

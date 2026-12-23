@@ -76,6 +76,11 @@ mark above takes the general Unicode path. A declined write leaves the row
 available for your own clipping or wrapping policy. For known printable
 ASCII, `write_ascii` remains the direct path.
 
+If clipping is the desired policy, the development version also offers
+`frame.write_label_clipped(area, label, ink)`. It clips at whole graphemes
+and can reuse complete Unicode labels on recycled rows. See the
+[paint times and memory costs](https://github.com/tui-lipan/lipan-render/blob/main/docs/results/emoji/reuse.md).
+
 On lost output, redraw with `None`. After a resize the host clears uncovered
 areas. Logical damage includes changes to links and coverage. ANSI output
 only sends visible changes. It assumes absolute cursor positioning, a

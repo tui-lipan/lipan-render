@@ -146,6 +146,13 @@ fn moving_recycled_rows_match_fresh_paints() {
                     reference.set_string(area.x, y, &label, style);
                     continue;
                 }
+                if step % 11 < 3 {
+                    let text = ["e\u{301}👩‍💻", "🇵🇱", "か\u{3099}❤️", "a\t界"][step / 11 % 4];
+                    let limit = if step % 11 == 0 { len.max(1) } else { width };
+                    paint.write_label_clipped(Rect::new(area.x, y, limit, 1), text, style);
+                    reference.set_stringn(area.x, y, text, limit.into(), style);
+                    continue;
+                }
                 paint.write_ascii(area.x, y, &label, style);
                 for (offset, ch) in label.chars().enumerate() {
                     reference[(area.x + offset as u16, y)]

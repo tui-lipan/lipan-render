@@ -1,5 +1,6 @@
 use lipan_render::{
     Buffer, Cell, Frame, Hyperlink, Modifier, Rect, Style, TerminalColor as Color, UnderlineStyle,
+    write_ansi,
 };
 use std::sync::Arc;
 
@@ -168,4 +169,83 @@ fn sparse_edits_across_utf8_boundaries_match_full_paints() {
             );
         }
     }
+}
+
+#[test]
+fn clipped_labels_match_fresh_cells_damage_and_ansi_across_swaps() {
+    let area = Rect::new(4, 3, 32, 2);
+    let mut scratch = Buffer::empty(area);
+    let mut shown = scratch.clone();
+    let mut previous = scratch.clone();
+    let ink = Style::new().fg(Color::Green);
+    let blue = Style::new().bg(Color::Blue);
+    let astronaut = "x🧑🏽‍🚀";
+    for (step, (text, width, base, style)) in [
+        (astronaut, 2, blue, ink), // The final cluster cannot fit.
+        ("abc", 3, blue, ink),
+        (astronaut, 3, blue, ink),
+        ("e\u{301}❤️", 3, blue, ink),
+        (astronaut, 8, blue, ink), // Scratch matches, shown differs.
+        ("e\u{301}❤️", 1, blue, ink),
+        (astronaut, 2, blue, ink),
+        ("e\u{301}❤️", 3, blue, ink),
+        (astronaut, 3, blue, ink),
+        ("e\u{301}❤️", 3, Style::new(), ink),
+        (astronaut, 3, blue, ink.add_modifier(Modifier::BOLD)),
+        ("🇵🇱", 2, blue, ink),
+        ("a\t界\n", 4, blue, ink),
+        ("", 5, blue, ink),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut frame = Frame::fresh(&mut scratch);
+        frame.set_screen_background(base);
+        let mut reference = Buffer::empty(area);
+        reference.set_style(area, base);
+        for (y, label, limit) in [(3, text, width), (4, "keep 👩‍💻", 10)] {
+            frame.write_label_clipped(Rect::new(4, y, limit, 1), label, style);
+            reference.set_stringn(4, y, label, limit.into(), style);
+        }
+        assert_eq!(frame.buffer_mut(), &reference, "step {step}");
+        for y in 3..5 {
+            assert_eq!(
+                scratch.row_damage(&shown, y),
+                reference.row_damage(&previous, y)
+            );
+        }
+        let mut actual = Vec::new();
+        let mut expected = Vec::new();
+        write_ansi(&mut actual, &scratch, (step > 0).then_some(&shown)).unwrap();
+        write_ansi(&mut expected, &reference, (step > 0).then_some(&previous)).unwrap();
+        assert_eq!(actual, expected, "step {step}");
+        previous = reference;
+        std::mem::swap(&mut scratch, &mut shown);
+    }
+}
+
+#[test]
+fn measured_labels_respect_mutations_and_caller_layout() {
+    let area = Rect::new(2, 1, 16, 1);
+    let mut grid = Buffer::empty(area);
+    let mut expected = grid.clone();
+    let style = Style::new();
+    let text = "a👩‍💻b";
+    expected.set_string(2, 1, text, style);
+    for _ in 0..2 {
+        let mut frame = Frame::fresh(&mut grid);
+        assert!(!frame.try_write_label(area, text, style));
+        frame.write_label_clipped(area, text, style);
+        assert_eq!(frame.buffer_mut(), &expected);
+    }
+    grid[(4, 1)].link = Some(Arc::new(Hyperlink::new(1, "other".into())));
+    grid[(12, 1)].set_char('!');
+    let mut frame = Frame::fresh(&mut grid);
+    frame.write_label_clipped(area, text, style);
+    assert_eq!(frame.buffer_mut(), &expected);
+
+    let mut frame = Frame::new(&mut grid);
+    frame.write_label_clipped(Rect::new(3, 1, 1, 1), "x界", style);
+    expected.set_stringn(3, 1, "x界", 1, style);
+    assert_eq!(frame.buffer_mut(), &expected);
 }

@@ -17,7 +17,7 @@ The [three tests](tests/differential.rs) exercise 443,000 cases.
 | Test | Cases | Reference |
 | --- | ---: | --- |
 | `clipped_text_matches_grapheme_writes` | 250,000 writes | Compare the returned column and cells against individual graphemes placed with `Buffer::put`. Include controls, combining marks, emoji, CJK, Hangul and clipping on either side. |
-| `moving_recycled_rows_match_fresh_paints` | 68,000 frames | Move a pair of buffers and paint four rows at each of 17 widths. Compare the recycled paint with a fresh grid using individual ASCII cells and ordinary string writes for mixed CJK labels. Exercise overlays, links, wide glyphs, copies and scrolling before recycling. |
+| `moving_recycled_rows_match_fresh_paints` | 68,000 frames | Move a pair of buffers and paint four rows at each of 17 widths. Compare against fresh ASCII cells and ordinary string writes for CJK and clipped Unicode labels. Exercise overlays, links, wide glyphs, copies and scrolling before recycling. |
 | `incremental_ansi_matches_fresh_output` | 125,000 frames | Feed ANSI deltas in fragments of 1–23 bytes to lipan-vt. Compare each visible cell with a full repaint into a reset terminal, including combining marks, attributes, colors and underline color. |
 
 Both frame tests check logical damage against a column scan that includes

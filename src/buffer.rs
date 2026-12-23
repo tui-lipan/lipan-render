@@ -476,9 +476,11 @@ struct RowInfo {
     padded: bool,
     // A nonempty label proves that all leads share the first cell's ink,
     // all continuations are clean and the suffix consists of uniform blanks.
-    // Allocate only on demand. A label uses at most three bytes per two columns.
     label: String,
     columns: u16,
+    // Measured clusters can only be reused as a whole. The byte-to-column
+    // arithmetic in label_change is specific to ASCII and CJK letters.
+    measured: bool,
 }
 
 impl RowInfo {
@@ -493,7 +495,10 @@ impl RowInfo {
     // also occupy the same columns. Round outwards to complete glyphs.
     // In this alphabet each scalar costs (UTF-8 length + 1) / 2 columns.
     fn label_change(&self, text: &str, columns: usize) -> Option<(Range<usize>, Range<usize>)> {
-        if text.is_empty() || self.label.len() != text.len() || usize::from(self.columns) != columns
+        if self.measured
+            || text.is_empty()
+            || self.label.len() != text.len()
+            || usize::from(self.columns) != columns
         {
             return None;
         }
@@ -513,6 +518,7 @@ impl RowInfo {
     /// After an arbitrary edit only the ordinary run may survive.
     fn edit(&mut self) -> &mut Range<u16> {
         self.label.clear();
+        self.measured = false;
         self.padded = false;
         &mut self.uniform
     }
@@ -676,6 +682,9 @@ impl Buffer {
             return None;
         }
         let b = other.rows.get(row)?;
+        if b.measured {
+            return None;
+        }
         let width = usize::from(self.area.width);
         let start = row * width;
         let last = start + width - 1;
@@ -1070,7 +1079,7 @@ impl Buffer {
     #[inline]
     pub fn set_stringn(
         &mut self,
-        mut x: u16,
+        x: u16,
         y: u16,
         text: impl AsRef<str>,
         limit: usize,
@@ -1092,6 +1101,20 @@ impl Buffer {
             self.write_ascii(x, y, bytes, style);
             return (x + bytes.len() as u16, y);
         }
+        (self.write_graphemes(x, y, text, end, style).0, y)
+    }
+
+    // Return the next column and whether the entire input fit. A wide
+    // cluster can exhaust the iterator even though it failed to fit.
+    #[inline]
+    fn write_graphemes(
+        &mut self,
+        mut x: u16,
+        y: u16,
+        text: &str,
+        end: u16,
+        style: Style,
+    ) -> (u16, bool) {
         let mut text = text.graphemes(true);
         while x < end {
             let rest = text.as_str();
@@ -1110,12 +1133,12 @@ impl Buffer {
             };
             let width = run.width();
             if width > end - x {
-                break;
+                return (x, false);
             }
             self.put_run(x, y, run, style);
             x += width;
         }
-        (x, y)
+        (x, text.as_str().is_empty())
     }
     pub fn set_span(&mut self, x: u16, y: u16, span: &Span<'_>, limit: u16) -> (u16, u16) {
         self.set_stringn(x, y, &span.content, usize::from(limit), span.style)
@@ -1418,10 +1441,9 @@ impl Buffer {
         self.clear_output(rect.x, y, usize::from(rect.width));
     }
 
-    // A fresh row has no surviving glyphs at either edge. Validate the
-    // entire label before touching storage, including the character after
-    // the last visible base (which could extend its grapheme).
-    pub(crate) fn try_replace_label(
+    // Validate the entire label before committing a fast-path write. A
+    // following combining mark can extend even the last visible base.
+    pub(crate) fn try_replace_label<const CLIP: bool>(
         &mut self,
         area: Rect,
         text: &str,
@@ -1433,7 +1455,7 @@ impl Buffer {
         let start = row * width;
         let style = base.patch(ink);
         let old = self.rows.get(row).filter(|old| {
-            if old.label.is_empty() || old.columns > area.width {
+            if old.label.is_empty() || old.columns > area.width || (old.measured && !CLIP) {
                 return false;
             }
             let mut first = Cell::styled_ascii(b' ', style);
@@ -1452,6 +1474,10 @@ impl Buffer {
             match ch {
                 ' '..='~' if available > 0 => available -= 1,
                 _ if available >= 2 && is_cjk_letter(ch) => available -= 2,
+                _ if CLIP => {
+                    self.replace_graphemes(area, text, base, ink);
+                    return true;
+                }
                 _ => return false,
             }
         }
@@ -1489,6 +1515,27 @@ impl Buffer {
             }
         }
         true
+    }
+
+    fn replace_graphemes(&mut self, area: Rect, text: &str, base: Style, ink: Style) {
+        let row = Rect::new(area.x, area.y, self.area.width, 1);
+        self.clear_output(row.x, row.y, row.width.into());
+        self.paint_blanks(row, base, false);
+        let (end, complete) = self.write_graphemes(row.x, row.y, text, area.right(), ink);
+        // A grapheme can contain arbitrarily many combining marks. Bound
+        // the additional copy by the grid size and never cache a clipped prefix.
+        if complete
+            && end > row.x
+            && text.len() <= 4 * usize::from(row.width)
+            && let Some(info) = self.rows.get_mut(usize::from(row.y - self.area.y))
+        {
+            *info.edit() = 0..0;
+            // A small change in UTF-8 length need not double a long row.
+            info.label.reserve_exact(text.len());
+            info.label.push_str(text);
+            info.columns = end - row.x;
+            info.measured = true;
+        }
     }
 
     /// Reuse a blank suffix and any matching label on a recycled row.
@@ -1721,6 +1768,28 @@ impl<P: Into<Position>> IndexMut<P> for Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complete_labels_reuse_long_glyphs_without_caching_unbounded_input() {
+        let area = Rect::new(0, 0, 16, 1);
+        let mut grid = Buffer::empty(area);
+        let mut paint = |text: &str| {
+            let mut frame = crate::Frame::fresh(&mut grid);
+            frame.write_label_clipped(area, text, Style::new());
+            let grid = frame.buffer_mut();
+            let Glyph::Long(glyph) = &grid[(0, 0)].glyph else {
+                panic!("expected a long cluster");
+            };
+            (Arc::clone(glyph), grid.rows[0].label.len())
+        };
+        let (first, _) = paint("🧑🏽‍🚀");
+        let (next, _) = paint("🧑🏽‍🚀");
+        assert!(Arc::ptr_eq(&first, &next));
+        let long = format!("e{}", "\u{301}".repeat(64));
+        let (glyph, cached) = paint(&long);
+        assert_eq!(*glyph, long);
+        assert_eq!(cached, 0);
+    }
 
     #[test]
     fn clipped_text_replaces_crossing_glyphs_and_keeps_combining_marks() {

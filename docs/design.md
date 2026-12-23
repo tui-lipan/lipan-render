@@ -96,11 +96,28 @@ The example clips when the request is declined. Hosts can instead wrap
 or insert an ellipsis. Use `write_ascii` for known ASCII and `put` for
 a terminal glyph whose width the emulator already resolved.
 
-Each tracked row stores at most one label. A 160-column label holds up to
-240 UTF-8 bytes, plus string capacity and row metadata. The strings reuse
-their allocations until row tracking is discarded. Raw edits invalidate
-the affected label. The renderer checks the exact text, lead style and any
-padding before reusing cells. Two equal-length labels of the same column
-width may reuse an unchanged prefix and suffix. Both byte boundaries are
+Each tracked row stores at most one label. A 160-column ASCII/CJK label
+holds up to 240 UTF-8 bytes, plus spare capacity and row metadata. Strings
+reuse their allocations until row tracking is discarded. Raw edits
+invalidate the affected label. The renderer checks the exact text, lead
+style and any padding before reusing cells. ASCII/CJK labels with equal
+byte lengths and column widths can reuse an unchanged prefix and suffix.
+Both byte boundaries are
 rounded out to whole glyphs. Logical damage independently checks against
 the presented grid, which may have different contents than the paint target.
+
+## Clipped Unicode labels
+
+When clipping is acceptable, replace the conditional above with
+`frame.write_label_clipped(row, text, Style::new())`. This uses the same
+ASCII/CJK path. For other text, the ordinary grapheme writer reports both
+the end column and whether the whole input fit. The grid already holds
+the measured widths, so an exact match can skip segmentation and painting
+even if the available width changes, provided the label still fits.
+
+The renderer retains a complete Unicode label only when it paints at least
+one column and its UTF-8 length is at most four bytes per grid column.
+This bounds the extra copy of long combining sequences. Clipped input
+is remeasured so widening can reveal the missing glyphs. Changed clusters
+use a full row repaint and ordinary cell comparisons for damage. See the
+[two-buffer measurements](results/emoji/reuse.md).

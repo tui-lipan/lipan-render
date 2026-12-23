@@ -43,19 +43,94 @@ fn segment<'a>(rows: &'a [String], mut visit: impl FnMut(u16, u16, TextRun<'a>))
     }
 }
 
-fn paint(grid: &mut Buffer, rows: &[String]) {
+// Run this driver against the pre-reuse revision too. In newer builds
+// the inherent Frame method takes precedence over this fallback.
+#[allow(dead_code)]
+trait Baseline {
+    fn write_label_clipped(&mut self, row: Rect, text: &str, style: Style);
+}
+
+impl Baseline for Frame<'_> {
+    fn write_label_clipped(&mut self, row: Rect, text: &str, style: Style) {
+        if !self.try_write_label(row, text, style) {
+            self.buffer_for_rows(row)
+                .set_stringn(row.x, row.y, text, row.width.into(), style);
+        }
+    }
+}
+
+fn paint(grid: &mut Buffer, rows: &[String], width: u16) {
     let mut frame = Frame::fresh(grid);
     frame.set_screen_background(Style::new());
     for (y, text) in rows.iter().enumerate() {
-        let y = y as u16;
-        let row = Rect::new(0, y, AREA.width, 1);
-        if !frame.try_write_label(row, text, Style::new()) {
-            frame
-                .buffer_for_rows(row)
-                .set_stringn(0, y, text, AREA.width.into(), Style::new());
-        }
+        frame.write_label_clipped(Rect::new(0, y as u16, width, 1), text, Style::new());
     }
     frame.buffer_mut();
+}
+
+fn reuse_case(name: &str, rows: [Vec<String>; 2], widths: [u16; 2]) {
+    let reference = [0, 1].map(|i| {
+        let mut grid = Buffer::empty(AREA);
+        for (y, text) in rows[i].iter().enumerate() {
+            grid.set_stringn(0, y as u16, text, widths[i].into(), Style::new());
+        }
+        grid
+    });
+    let mut scratch = Buffer::empty(AREA);
+    let mut shown = Buffer::empty(AREA);
+    let mut samples = Vec::new();
+    let mut bytes = Vec::new();
+    let mut expected = Vec::new();
+    // A,A,B,B makes each scratch buffer switch inputs on every reuse.
+    // Check both the transitions and the unchanged presentations.
+    for step in 0..232 {
+        let i = step / 2 % 2;
+        let start = Instant::now();
+        paint(&mut scratch, black_box(&rows[i]), widths[i]);
+        let elapsed = start.elapsed().as_nanos();
+        assert_eq!(scratch, reference[i]);
+        bytes.clear();
+        expected.clear();
+        write_ansi(&mut bytes, &scratch, (step > 0).then_some(&shown)).unwrap();
+        let prior = step.checked_sub(1).map(|p| &reference[p / 2 % 2]);
+        write_ansi(&mut expected, &reference[i], prior).unwrap();
+        assert_eq!(bytes, expected);
+        std::mem::swap(&mut scratch, &mut shown);
+        if step >= 32 {
+            samples.push(elapsed);
+        }
+    }
+    samples.sort_unstable();
+    println!("{name},{}", (samples[99] + samples[100]) / 2);
+}
+
+fn reuse() {
+    let full = [AREA.width; 2];
+    println!("case,median_paint_ns");
+    reuse_case("unchanged", [labels(false), labels(false)], full);
+    reuse_case("sparse", [labels(false), labels(true)], full);
+    reuse_case("width", [labels(false), labels(false)], [160, 158]);
+    let mut dense = labels(false);
+    for row in &mut dense {
+        row.replace_range(..1, "z");
+    }
+    reuse_case("dense", [labels(false), dense], full);
+    for (name, icons) in [
+        ("jobs", ["✓", "🔧", "⏳", "🧑🏽‍💻", "✗"]),
+        ("simple", ["A", "B", "C", "京", "海"]),
+    ] {
+        let rows = [false, true].map(|edited| {
+            (0..AREA.height)
+                .map(|y| {
+                    let changed = edited && y % 10 == 5;
+                    let icon = icons[(usize::from(y) + usize::from(changed)) % icons.len()];
+                    let count = 10 + u16::from(changed);
+                    format!("{icon}  build-{y:02}   linux-x86_64   {count}/20 tests")
+                })
+                .collect()
+        });
+        reuse_case(name, rows, full);
+    }
 }
 
 fn prepared(grid: &mut Buffer, runs: &[(u16, u16, TextRun<'_>)]) {
@@ -122,6 +197,9 @@ fn verify(frames: &[Buffer; 2], rows: &[Vec<String>; 2]) {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--reuse") {
+        return reuse();
+    }
     let rows = [labels(false), labels(true)];
     let runs = rows.each_ref().map(|labels| {
         let mut runs = Vec::new();
@@ -130,7 +208,7 @@ fn main() {
     });
     let frames = rows.each_ref().map(|labels| {
         let mut grid = Buffer::empty(AREA);
-        paint(&mut grid, labels);
+        paint(&mut grid, labels, AREA.width);
         grid
     });
     assert!(frames[0] != frames[1]);
@@ -153,7 +231,7 @@ fn main() {
         let segmented = Instant::now();
         prepared(&mut decoded, black_box(&runs[phase]));
         let prepainted = Instant::now();
-        paint(&mut scratch, labels);
+        paint(&mut scratch, labels, AREA.width);
         let painted = Instant::now();
         write_ansi(&mut bytes, &scratch, Some(previous)).unwrap();
         let done = Instant::now();

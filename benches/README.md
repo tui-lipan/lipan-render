@@ -30,3 +30,8 @@ painting prepared runs, normal painting and ANSI output into memory.
 The benchmark checks every timed paint against a fresh grid and replays
 the initial and differential output through lipan-vt with clustering
 enabled. See the [trace, timing boundaries and results](../docs/results/emoji/).
+
+Run `cargo bench --locked --bench emoji -- --reuse` to measure complete paints
+with two rotating buffers. It checks cells and exact ANSI bytes against fresh
+string writes. See the [paired comparison](../docs/results/emoji/reuse.md)
+for the baseline build and retained memory.
